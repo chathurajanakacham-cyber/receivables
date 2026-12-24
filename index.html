@@ -174,7 +174,7 @@ textarea{min-height:88px;resize:vertical}
    <div class="grid">
     <label class="two">Customer<select name="custId" required></select></label>
     <label>PI date<input type="date" name="date" required></label>
-    <label>PI no.<input name="no" readonly placeholder="Given automatically on save"></label>
+    <label>PI no.<input name="no" placeholder="Automatic - leave empty" id="piNoIn"><span class="hint" id="piNoHint" style="font-weight:400"></span></label>
     <label class="two">Deliver &amp; bill to<textarea name="billTo" rows="4" placeholder="Filled from the customer. You can change it for this PI."></textarea></label>
     <label>Marketing executive (M/E)<input id="piExec" name="_exec" readonly></label>
     <label>Price per<select name="priceUnit"><option value="MTR">Meter ($/MTR)</option><option value="YDS">Yard ($/YDS)</option></select></label>
@@ -198,7 +198,7 @@ textarea{min-height:88px;resize:vertical}
   <form id="invForm" autocomplete="off"><input type="hidden" name="id"><input type="hidden" name="piId">
    <div class="grid">
     <label>Invoice date<input type="date" name="date" required></label>
-    <label>Invoice no.<input name="no" required placeholder="NAE26-0001"></label>
+    <label>Invoice no.<input name="no" required placeholder="NAE26-0001"><span class="hint" style="font-weight:400">Filled in automatically; you can change it</span></label>
     <label class="two">Customer<select name="custId" required></select></label>
     <label>Value ($)<input type="number" name="value" step="0.01" min="0" required></label>
     <label>Qty (MTS)<input type="number" name="qty" step="any" min="0"></label>
@@ -268,6 +268,7 @@ textarea{min-height:88px;resize:vertical}
  <div class="kpis" id="cmKpi"></div>
  <div class="sec"><h2>Per executive</h2><div class="scroll"><table class="stack" id="cmSum"></table></div></div>
  <div class="sec"><h2>Payment by payment</h2><div class="scroll"><table class="stack" id="cmDet"></table></div></div>
+ <div class="sec"><h2>Expected commission on what is still outstanding</h2><div class="muted" style="font-size:14px;margin-bottom:8px" id="cmFutNote"></div><div class="scroll"><table class="stack" id="cmFut"></table></div></div>
 </section>
 
 <section class="view" id="v-overdue">
@@ -279,8 +280,21 @@ textarea{min-height:88px;resize:vertical}
  <div class="scroll"><table class="stack" id="tOd"></table></div>
 </section>
 
+<section class="view" id="v-custout">
+ <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:end;justify-content:space-between;margin-bottom:14px">
+  <div><h2>Customer outstanding</h2><div class="muted">Every customer on one screen: balance, ageing and overdue. Click a customer for the statement.</div></div>
+  <div class="filters" style="margin:0"><input id="coQ" type="search" placeholder="Search customer" aria-label="Search customer"><select id="coE" aria-label="Executive"></select>
+   <select id="coSort" aria-label="Sort"><option value="out">Largest balance first</option><option value="od">Largest overdue first</option><option value="old">Longest late first</option><option value="name">Customer A–Z</option></select>
+   <label style="display:flex;gap:8px;align-items:center;font-size:14px;max-width:none"><input type="checkbox" id="coBal" checked style="width:20px;min-height:20px"> With a balance only</label>
+   <button class="ghost" id="coX">Download (Excel)</button><button class="ghost" id="coP">Print / PDF</button><button class="ghost" id="coAll">All statements (PDF)</button></div>
+ </div>
+ <div class="kpis" id="coKpi" style="margin-top:0"></div>
+ <div class="scroll"><table class="stack" id="tCo"></table></div>
+ <div class="sec"><h2>By marketing executive</h2><div class="scroll"><table class="stack" id="tCoE"></table></div></div>
+</section>
+
 <section class="view" id="v-statement">
- <div class="filters"><select id="stC" aria-label="Customer"></select><button class="ghost" id="stCopy">Copy statement</button><button class="ghost" id="stX">Download (Excel)</button><label style="display:flex;gap:8px;align-items:center;font-size:14px;max-width:none"><input type="checkbox" id="stOpen" style="width:20px;min-height:20px"> Unpaid only</label></div>
+ <div class="filters"><select id="stC" aria-label="Customer"></select><button class="pri" id="stRep">Statement report (print / PDF)</button><button class="ghost" id="stCopy">Copy statement</button><button class="ghost" id="stX">Download (Excel)</button><label style="display:flex;gap:8px;align-items:center;font-size:14px;max-width:none"><input type="checkbox" id="stOpen" style="width:20px;min-height:20px"> Unpaid only</label></div>
  <div id="stBody"></div>
 </section>
 
@@ -434,14 +448,40 @@ dialog::backdrop{background:rgba(16,20,24,.55)}
 .sheet .tc{margin-top:16px;font-weight:700;text-decoration:underline}
 .sheet .sig{display:flex;justify-content:space-between;align-items:flex-start;margin-top:22mm;font-weight:700}
 .sheet .sig .co{text-align:center}.sheet .sig img{width:30mm;display:block;margin:6px auto 0}
+.stm{font:10pt/1.4 Carlito,Calibri,Arial,sans-serif;color:#1b2430;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.stm .hd{display:flex;align-items:center;gap:6mm;border-bottom:3px solid #1f4e79;padding-bottom:3mm}
+.stm .hd img.logo{height:20mm;width:auto}.stm .hd img.lh{flex:1;min-width:0;width:auto;max-height:24mm;object-fit:contain;object-position:left}
+.stm .band{display:flex;justify-content:space-between;align-items:flex-end;margin:5mm 0 4mm}
+.stm .band h1{font-size:19pt;letter-spacing:.06em;color:#1f4e79;margin:0}.stm .band .meta{text-align:right;font-size:9.5pt;color:#444}
+.stm .pair{display:grid;grid-template-columns:1.2fr 1fr;gap:6mm}
+.stm .box{border:1px solid #c9d3df;border-radius:2mm;padding:3mm 4mm;background:#f7f9fc}.stm .box .k{font-size:8pt;text-transform:uppercase;letter-spacing:.08em;color:#5b6b7d;margin-bottom:1mm}
+.stm .box b.n{font-size:12pt;display:block}.stm .box .ln{white-space:pre-line}
+.stm table.kv2{width:100%;border-collapse:collapse;margin:0}.stm table.kv2 td{padding:.6mm 0;border:0;font-size:9.5pt}.stm table.kv2 td:first-child{color:#5b6b7d;width:32mm}
+.stm .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:3mm;margin:5mm 0 4mm}
+.stm .tile{border-radius:2mm;padding:3mm;background:#eef3f9;border-left:4px solid #1f4e79}.stm .tile .k{font-size:8pt;text-transform:uppercase;letter-spacing:.06em;color:#5b6b7d}.stm .tile .v{font-size:14pt;font-weight:700;margin-top:1mm;white-space:nowrap}
+.stm .tile.due{background:#1f4e79;color:#fff;border-left-color:#0f2a44}.stm .tile.due .k{color:#cfe0f1}.stm .tile.od{background:#fdecea;border-left-color:#c0392b}.stm .tile.od .v{color:#c0392b}
+.stm .age{margin:2mm 0 5mm}.stm .age .bar{display:flex;height:6mm;border-radius:1.5mm;overflow:hidden;background:#eef1f4}.stm .age .bar span{display:block;height:100%}
+.stm .age .lg{display:grid;grid-template-columns:repeat(5,1fr);gap:2mm;margin-top:2mm;font-size:8.5pt}.stm .age .lg i{display:inline-block;width:3mm;height:3mm;border-radius:.6mm;margin-right:1.5mm;vertical-align:-.3mm}.stm .age .lg b{display:block;font-size:10pt}
+.stm h3{font-size:10.5pt;color:#1f4e79;margin:4mm 0 2mm;text-transform:uppercase;letter-spacing:.06em}
+.stm table.tx{width:100%;border-collapse:collapse;font-size:9pt;margin:0}.stm table.tx th{background:#1f4e79;color:#fff;font-weight:700;padding:2mm 1.8mm;text-align:left;border:0}
+.stm table.tx td{padding:1.6mm 1.8mm;border-bottom:1px solid #e1e7ee;border-left:0;border-right:0;border-top:0;color:#1b2430}.stm table.tx tbody tr:nth-child(even) td{background:#f7f9fc}
+.stm table.tx .r{text-align:right;white-space:nowrap}.stm table.tx tfoot td{font-weight:700;border-top:2px solid #1f4e79;border-bottom:0;background:#eef3f9}
+.stm .chip{display:inline-block;font-size:7.5pt;font-weight:700;padding:.4mm 1.6mm;border-radius:3mm;white-space:nowrap}
+.stm .chip.Overdue{background:#fdecea;color:#c0392b}.stm .chip.Current{background:#e8f4ec;color:#1e7b45}.stm .chip.Paid{background:#eef1f4;color:#5b6b7d}.stm .chip.Credit{background:#e8f0fb;color:#1f4e79}
+.stm .note{margin-top:5mm;padding:3mm 4mm;border-left:4px solid #f39c35;background:#fff6ea;font-size:9.5pt}
+.stm .foot2{display:grid;grid-template-columns:1.3fr 1fr;gap:8mm;margin-top:5mm;font-size:9pt}.stm .foot2 table{margin:0;width:100%}.stm .foot2 td{border:0;padding:.3mm 0;font-size:9pt}.stm .foot2 td:first-child{font-weight:700;width:30mm}
+.stm .sg{text-align:center}.stm .sg img{width:28mm;display:block;margin:2mm auto 1mm}.stm .sg .l{border-top:1px solid #1b2430;padding-top:1mm;font-weight:700}
+.stm .gen{margin-top:5mm;text-align:center;font-size:7.5pt;color:#8593a3}
+.stm .pb{break-after:page;page-break-after:always}
+.stm.land table.tx{font-size:8pt}.stm.land table.tx th,.stm.land table.tx td{padding:1.2mm 1.2mm}
 @media(max-width:820px){#doc{padding:8px}.sheet{width:100%;min-height:0;padding:16px}}
 @media print{
- @page{size:A4;margin:0}
+ @page{size:A4;margin:10mm 0}
  body{background:#fff}
  body>*:not(#doc){display:none!important}
  #doc{position:static;background:none;padding:0;overflow:visible}
  .doctools{display:none}
- .sheet{box-shadow:none;margin:0;width:210mm;min-height:0}
+ .sheet{box-shadow:none;margin:0;width:210mm;min-height:0;padding-top:2mm;padding-bottom:0}
 }
 </style>
 <dialog id="cfm"><div class="dlg"><h2 id="cfmT">Please check before saving</h2><div class="muted" style="font-size:14px">Check every detail. Click <b>Confirm and save</b> only if it is all correct.</div><div id="cfmB"></div><div class="note" id="cfmLock" style="margin:14px 0 0" hidden>After you confirm, <b>only the administrator can change this entry</b>. Please check carefully.</div><div class="acts"><button type="button" id="cfmOk">Confirm and save</button><button type="button" class="ghost" id="cfmBack">Go back and edit</button></div></div></dialog>
@@ -458,7 +498,45 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const S={execs:{},customers:{},invoices:{},payments:{},pis:{},profiles:{},commission_rates:{}};
 let sb=null,R=[],me=null,meId=null,view='summary',role='pending',myUid='',HIST=[];
 const editing={};
-window.APP_CONFIG_BUILTIN={}; /* test copy: no built-in connection, so it can never reach the real database */
+window.APP_CONFIG_BUILTIN = {
+  SUPABASE_URL: "https://qgegfvpinpfjmghtlnec.supabase.co",
+  SUPABASE_ANON_KEY: "sb_publishable_hxM2sG0tCB2Zpglsx26xQg_rjB-yk1z",
+
+  COMPANY: {
+    // SHIPPER block on PI and CI (each \n starts a new line)
+    shipper: "NATURUB ACCESSORIES EGYPT (PVT) LTD\nPUBLIC FREE ZONE\nISMAILIA",
+
+    // Bank details for payment
+    bank: [
+      ["Company Name",     "Naturub Accessories Egypt (Pvt) Ltd."],
+      ["Company Address",  "Public Free Zone, Ismaila, Egypt"],
+      ["Bank Name",        "QNB Alahli Bank S.A.E."],
+      ["Bank Address",     "Ismailia el Canal Branch"],
+      ["Account No / USD", "2031270323296"],
+      ["SWIFT Code",       "QNBAEGCX"]
+    ],
+
+    // Terms line printed under the bank details
+    terms: "TERMS & CONDITIONS : ALL BANK CHARGERS IS ON APPLICANT'S ACCOUNT",
+
+    // Name printed above the stamp
+    signName: "Naturub Accessories Egypt",
+
+    // Start of the suggested invoice number: NAE26-0001
+    invPrefix: "NAE"
+  },
+
+  // Marketing executive commission: [up to this many days, rate %].
+  // Days = invoice date to the day Finance accepts the payment. null = everything above. A minus rate is a penalty.
+  COMMISSION: [
+    [30, 1.7],
+    [60, 1.4],
+    [90, 1.1],
+    [105, 0.9],
+    [130, 0.5],
+    [null, -0.5]
+  ]
+};
 const CFG=(window.APP_CONFIG&&window.APP_CONFIG.SUPABASE_URL)?window.APP_CONFIG:window.APP_CONFIG_BUILTIN;
 if(CFG.TEST_MODE){document.title='TEST - '+document.title;const tb=document.createElement('div');tb.textContent='TEST SYSTEM - practice only, not the real data';tb.style.cssText='position:sticky;top:0;z-index:999;background:#f59e0b;color:#111;font-weight:700;text-align:center;padding:6px;font-size:14px';document.body.prepend(tb)}
 const CO=Object.assign({
@@ -737,13 +815,16 @@ async function savePi(print){const f=$('#piForm'),d=formData(f),err=$('#piErr');
  if(!await confirmSave(d.id?'Check the changed PI '+d.no:'Check the new PI',f,itemsHtml(items,d.priceUnit)))return;
  const prev=d.id?S.pis[d.id]:null;
  d.items=items;d.total=m2(totals(items,d.priceUnit).amt);d.execId=c.execId||'';d.status=prev?.status||'Open';d.invoiceId=prev?.invoiceId||'';
- if(!d.id){if(!sb)return err.textContent='Not connected.';const r=await sb.rpc('next_doc_no',{p_kind:'PI'});if(r.error)return err.textContent='Could not get a PI number: '+r.error.message;d.no=r.data}
+ d.no=String(d.no||'').trim();const piTaken=n=>Object.entries(S.pis).some(([pid,x])=>pid!==d.id&&String(x.no).trim().toLowerCase()===n.toLowerCase());
+ if(d.no&&piTaken(d.no))return err.textContent=`PI number ${d.no} is already used. Leave the box empty for the next automatic number.`;
+ if(!d.no){if(d.id)return err.textContent='Enter the PI number.';if(!sb)return err.textContent='Not connected.';for(let k=0;k<50&&!d.no;k++){const r=await sb.rpc('next_doc_no',{p_kind:'PI'});if(r.error)return err.textContent='Could not get a PI number: '+r.error.message;if(!piTaken(r.data))d.no=r.data}if(!d.no)return err.textContent='Could not find a free PI number.'}
  const id=d.id||uid();delete d.id;
  if(await put('pis',id,d)){toast('PI '+d.no+' saved');resetForm('pi');$('#piCard').open=false;if(print)showDoc('pi',id)}}
 $('#piForm').addEventListener('submit',e=>{e.preventDefault();savePi(false)});
 $('#piSavePrint').addEventListener('click',()=>{if($('#piForm').reportValidity())savePi(true)});
 
 /* ---------- invoices ---------- */
+function nextPiNo(){const yy=String(new Date().getFullYear()).slice(2),p=CO.invPrefix+'/PI/'+yy+'/';let mx=0;for(const v of Object.values(S.pis)){const m=String(v.no||'').match(new RegExp('^'+p.replace(/[-/]/g,'\\$&')+'(\\d+)$','i'));if(m)mx=Math.max(mx,+m[1])}return p+String(mx+1).padStart(4,'0')}
 function nextInvNo(){const yy=String(new Date().getFullYear()).slice(2),p=CO.invPrefix+yy+'-';let mx=0,w=4;
  for(const v of Object.values(S.invoices)){const m=String(v.no||'').match(new RegExp('^'+p.replace(/[-/]/g,'\\$&')+'(\\d+)$','i'));if(m){mx=Math.max(mx,+m[1]);w=Math.max(3,m[1].length)}}
  return p+String(mx+1).padStart(w,'0')}
@@ -825,6 +906,78 @@ function renderStatement(){
  ${rows.length?rows.map(r=>`<tr><td>${esc(fd(r.date))}</td><td><b>${esc(r.no)}</b></td><td>${esc(r.pi)}</td><td class="num">${r.qty?(+r.qty).toLocaleString('en-US'):''}</td><td class="num">${money(r.value)}</td><td class="num">${money(r.col)}</td><td class="num"><b>${money(r.out)}</b></td><td>${esc(fd(r.due))}</td><td><span class="pill ${r.status}">${r.status}</span>${r.past?`<div class="red" style="font-size:12px">${r.past} days late</div>`:''}</td><td style="font-size:13px">${esc(r.remarks)}</td></tr>`).join(''):'<tr><td colspan="10" class="muted">No invoices for this customer.</td></tr>'}
  </tbody></table></div></div>`;
 }
+
+
+/* ---------- customer outstanding (all customers) ---------- */
+function coData(){const q=$('#coQ').value.trim().toLowerCase(),e=$('#coE').value,bal=$('#coBal').checked,so=$('#coSort').value;
+ const lastPay={};for(const p of Object.values(S.payments)){if(!p.date||p.date>asAt)continue;const v=S.invoices[p.invId];if(!v)continue;if(!lastPay[v.custId]||p.date>lastPay[v.custId])lastPay[v.custId]=p.date}
+ const G={};for(const r of R)(G[r.custId]=G[r.custId]||[]).push(r);
+ let rows=Object.entries(S.customers).map(([id,c])=>{const rs=G[id]||[],a=agg(rs);return{id,name:c.name,code:c.code||'',execId:c.execId||'',exec:S.execs[c.execId]?.name||'Unassigned',cd:c.creditDays===''||c.creditDays==null?30:+c.creditDays,
+  open:rs.filter(r=>r.out>0.004).length,a,old:rs.reduce((m,r)=>r.out>0?Math.max(m,r.past):m,0),last:lastPay[id]||'',n:rs.length}});
+ rows=rows.filter(r=>(!bal||Math.abs(r.a.out)>0.004||r.a.gross>0.004)&&(e===''||(e==='-'?!r.execId:r.execId===e))&&(!q||(r.name+' '+r.code+' '+r.exec).toLowerCase().includes(q)));
+ const cmp={out:(x,y)=>y.a.out-x.a.out,od:(x,y)=>y.a.od-x.a.od||y.a.out-x.a.out,old:(x,y)=>y.old-x.old||y.a.out-x.a.out,name:(x,y)=>x.name.localeCompare(y.name)}[so]||((x,y)=>y.a.out-x.a.out);
+ return rows.sort(cmp)}
+function coTotals(rows){const t={inv:0,col:0,out:0,cr:0,od:0,open:0,b:B.map(()=>0)};for(const r of rows){t.inv+=r.a.inv;t.col+=r.a.col;t.out+=r.a.out;t.cr+=r.a.cr;t.od+=r.a.od;t.open+=r.open;r.a.b.forEach((v,i)=>t.b[i]+=v)}return t}
+function renderCustOut(){const rows=coData(),t=coTotals(rows);
+ $('#coKpi').innerHTML=[['Customers shown',rows.length],['Total outstanding',`$${money(t.out)}`],['Overdue',`$${money(t.od)}`],['Over 90 days late',`$${money(t.b[4])}`]].map(([l,v],i)=>`<div class="kpi"><div class="l">${l}</div><div class="v" ${(i===2||i===3)&&parseFloat(String(v).replace(/[$,]/g,''))>0?'style="color:var(--r)"':''}>${v}</div>${i===1&&t.cr>0?`<div class="muted" style="font-size:12px">after customer credits $${money(t.cr)}</div>`:''}</div>`).join('');
+ const num=v=>Math.abs(v)<0.005?'<span class="muted">–</span>':money(v);
+ $('#tCo').innerHTML='<thead><tr><th>Customer</th><th>Executive</th><th class="num">Credit days</th><th class="num">Open inv.</th><th class="num">Invoiced</th><th class="num">Collected</th><th class="num">Outstanding</th>'+B.map(b=>`<th class="num">${b}</th>`).join('')+'<th class="num">Overdue</th><th class="num">Most days late</th><th>Last payment</th><th></th></tr></thead><tbody>'+
+ (rows.length?rows.map(r=>`<tr><td><b>${esc(r.name)}</b>${r.code?`<div class="by">${esc(r.code)}</div>`:''}${mini(r.a.b)}</td><td>${esc(r.exec)}</td><td class="num">${r.cd}</td><td class="num">${r.open}</td><td class="num">${money(r.a.inv)}</td><td class="num">${money(r.a.col)}</td><td class="num"><b>${money(r.a.out)}</b>${r.a.cr>0?`<div class="by">credit ${money(r.a.cr)}</div>`:''}</td>`+r.a.b.map((v,i)=>`<td class="num" ${i>=3&&v>0?'style="color:var(--r)"':''}>${num(v)}</td>`).join('')+`<td class="num ${r.a.od>0?'red':''}"><b>${num(r.a.od)}</b></td><td class="num ${r.old>90?'red':''}">${r.old||''}</td><td>${esc(fd(r.last))}</td><td><a href="#statement" data-st="${esc(r.id)}">Statement</a></td></tr>`).join('')+
+  `</tbody><tfoot><tr><td><b>Total (${rows.length})</b></td><td></td><td></td><td class="num"><b>${t.open}</b></td><td class="num"><b>${money(t.inv)}</b></td><td class="num"><b>${money(t.col)}</b></td><td class="num"><b>${money(t.out)}</b></td>`+t.b.map(v=>`<td class="num"><b>${money(v)}</b></td>`).join('')+`<td class="num"><b>${money(t.od)}</b></td><td></td><td></td><td></td></tr></tfoot>`
+  :'<tr><td colspan="16" class="muted">No customers match.</td></tr></tbody>');
+ const E={};for(const r of rows){const o=(E[r.exec]=E[r.exec]||{n:0,out:0,od:0,b4:0,cr:0});if(Math.abs(r.a.out)>0.004)o.n++;o.out+=r.a.out;o.od+=r.a.od;o.b4+=r.a.b[4];o.cr+=r.a.cr}
+ $('#tCoE').innerHTML='<thead><tr><th>Executive</th><th class="num">Customers with balance</th><th class="num">Outstanding</th><th class="num">Overdue</th><th class="num">90+ days late</th><th class="num">Share</th></tr></thead><tbody>'+
+ Object.entries(E).sort((a,b)=>b[1].out-a[1].out).map(([n,o])=>`<tr><td><b>${esc(n)}</b></td><td class="num">${o.n}</td><td class="num"><b>${money(o.out)}</b></td><td class="num ${o.od>0?'red':''}">${money(o.od)}</td><td class="num ${o.b4>0?'red':''}">${money(o.b4)}</td><td class="num">${t.out?Math.round(o.out/t.out*1000)/10:0}%</td></tr>`).join('')+'</tbody>'}
+$('#coX').onclick=()=>{const rows=coData();xl(`Customer outstanding ${asAt}.xlsx`,wb=>{
+ addTable(wb,'Customer outstanding',null,[{h:'Customer',w:34},{h:'Code',w:10},{h:'Executive',w:14},{h:'Credit days',w:8,f:F.int},{h:'Open invoices',w:9,f:F.int},{h:'Invoiced (USD)',w:15,f:F.usd2},{h:'Collected (USD)',w:15,f:F.usd2},{h:'Outstanding (USD)',w:16,f:F.usd2},{h:'Customer credit (USD)',w:14,f:F.usd2},...B.map(b=>({h:b+(b==='Not due'?'':' days'),w:13,f:F.usd2})),{h:'Overdue (USD)',w:15,f:F.usd2},{h:'Most days late',w:9,f:F.int},{h:'Last payment',w:12,f:F.dmy}],
+  rows.map(r=>[r.name,r.code,r.exec,r.cd,r.open,m2(r.a.inv),m2(r.a.col),m2(r.a.out),m2(r.a.cr)||null,...r.a.b.map(v=>m2(v)||null),m2(r.a.od)||null,r.old||null,xd(r.last)]));
+ const ids=new Set(rows.map(r=>r.id));
+ addTable(wb,'Open invoices',null,[{h:'Customer',w:30},{h:'Executive',w:14},{h:'Invoice no',w:18},{h:'PI no',w:18},{h:'Invoice date',w:12,f:F.dmy},{h:'Due date',w:12,f:F.dmy},{h:'Value (USD)',w:14,f:F.usd2},{h:'Collected (USD)',w:14,f:F.usd2},{h:'Outstanding (USD)',w:15,f:F.usd2},{h:'Days late',w:9,f:F.int},{h:'Age group',w:10},{h:'Status',w:13}],
+  R.filter(r=>ids.has(r.custId)&&Math.abs(r.out)>0.004).sort((a,b)=>a.cust.localeCompare(b.cust)||(a.date<b.date?-1:1)).map(r=>[r.cust,r.exec,r.no,r.pi||'',xd(r.date),xd(r.due),+r.value,r.col,r.out,r.past||null,r.out<0?'Credit':r.bucket,r.status]));
+ const E={};for(const r of rows){const o=(E[r.exec]=E[r.exec]||[0,0,0,0]);o[0]+=Math.abs(r.a.out)>0.004?1:0;o[1]+=r.a.out;o[2]+=r.a.od;o[3]+=r.a.b[4]}
+ addTable(wb,'By executive',null,[{h:'Executive',w:16},{h:'Customers with balance',w:12,f:F.int},{h:'Outstanding (USD)',w:16,f:F.usd2},{h:'Overdue (USD)',w:16,f:F.usd2},{h:'90+ days late (USD)',w:16,f:F.usd2}],Object.entries(E).map(([n,o])=>[n,o[0],m2(o[1]),m2(o[2]),m2(o[3])]))})};
+
+/* ---------- printed reports (statement, all customers) ---------- */
+const repHead=(title,meta)=>`<div class="hd"><img class="logo" src="logo.png" alt="" onerror="this.remove()"><img class="lh" src="letterhead.jpg" alt="Naturub Accessories Egypt (Pvt) Ltd."></div><div class="band"><h1>${title}</h1><div class="meta">${meta}</div></div>`;
+const ageBlock=b=>{const t=b.reduce((x,y)=>x+y,0);return`<div class="age">${t>0?`<div class="bar">${b.map((v,i)=>v>0?`<span style="width:${v/t*100}%;background:${BC[i]}"></span>`:'').join('')}</div>`:''}<div class="lg">${b.map((v,i)=>`<div><i style="background:${BC[i]}"></i>${i?B[i]+' days late':B[i]}<b>$${money(v)}</b></div>`).join('')}</div></div>`};
+function stmtHtml(id,openOnly){const c=S.customers[id];if(!c)return'';
+ const rows=R.filter(r=>r.custId===id&&(!openOnly||Math.abs(r.out)>0.004)).sort((a,b)=>a.date<b.date?-1:1),a=agg(R.filter(r=>r.custId===id));
+ const cd=c.creditDays===''||c.creditDays==null?30:+c.creditDays,ex=S.execs[c.execId]?.name||'';
+ const st=r=>r.out<-0.004?'Credit':r.status==='Over-collected'?'Credit':r.status;
+ const tot=rows.reduce((t,r)=>(t.v+=+r.value||0,t.c+=r.col,t.o+=r.out,t),{v:0,c:0,o:0});
+ return`<div class="stm">${repHead('STATEMENT OF ACCOUNT',`Statement date <b>${esc(fd(asAt))}</b><br>Currency <b>USD</b>`)}
+ <div class="pair"><div class="box"><div class="k">Statement to</div><b class="n">${esc(c.name)}</b><div class="ln">${esc([c.address,c.country].filter(Boolean).join('\n'))}</div>${c.contact||c.phone||c.email?`<div style="margin-top:1mm">${esc([c.contact,c.phone,c.email].filter(Boolean).join(' · '))}</div>`:''}</div>
+  <div class="box"><div class="k">Account details</div><table class="kv2"><tr><td>Customer code</td><td><b>${esc(c.code||'-')}</b></td></tr><tr><td>Credit terms</td><td><b>${cd} days</b></td></tr>${ex?`<tr><td>Marketing executive</td><td><b>${esc(ex)}</b></td></tr>`:''}<tr><td>Open invoices</td><td><b>${rows.filter(r=>r.out>0.004).length}</b></td></tr></table></div></div>
+ <div class="tiles"><div class="tile"><div class="k">Total invoiced</div><div class="v">$${money(a.inv)}</div></div><div class="tile"><div class="k">Received</div><div class="v">$${money(a.col)}</div></div><div class="tile due"><div class="k">Balance due</div><div class="v">$${money(a.out)}</div></div><div class="tile ${a.od>0?'od':''}"><div class="k">Overdue</div><div class="v">$${money(a.od)}</div></div></div>
+ <h3>Ageing of the balance</h3>${ageBlock(a.b)}
+ <h3>${openOnly?'Open invoices':'Invoices'}</h3>
+ <table class="tx"><thead><tr><th>Invoice date</th><th>Invoice no.</th><th>PI no.</th><th>Due date</th><th class="r">Days late</th><th class="r">Invoice amount</th><th class="r">Received</th><th class="r">Balance</th><th>Status</th></tr></thead><tbody>
+ ${rows.length?rows.map(r=>`<tr><td>${esc(fd(r.date))}</td><td><b>${esc(r.no)}</b></td><td>${esc(r.pi||'')}</td><td>${esc(fd(r.due))}</td><td class="r">${r.past||''}</td><td class="r">${money(r.value)}</td><td class="r">${money(r.col)}</td><td class="r"><b>${money(r.out)}</b></td><td><span class="chip ${st(r)}">${st(r)}</span></td></tr>`).join(''):'<tr><td colspan="9">No invoices.</td></tr>'}
+ </tbody><tfoot><tr><td colspan="5">Total</td><td class="r">${money(tot.v)}</td><td class="r">${money(tot.c)}</td><td class="r">${money(tot.o)}</td><td></td></tr></tfoot></table>
+ ${a.od>0?`<div class="note">Kindly arrange payment of the <b>overdue balance of $${money(a.od)}</b> at your earliest convenience. If payment has already been made, please send us the remittance details so that we can update your account.</div>`:`<div class="note" style="border-left-color:#1e7b45;background:#eef8f1">Thank you for your prompt payments. Please contact us if any item on this statement does not agree with your records.</div>`}
+ <div class="foot2"><div><b style="color:#1f4e79">BANK DETAILS FOR PAYMENT</b><table>${CO.bank.map(([k,v])=>`<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table><div style="margin-top:2mm;font-weight:700">${esc(CO.terms)}</div></div>
+  <div class="sg">For ${esc(CO.signName)}<img src="stamp.jpg" alt="Company stamp"><div class="l">Finance Department</div></div></div>
+ <div class="gen">Please quote the invoice numbers with your payment. Generated ${esc(fd(today()))} · Receivables tracker</div></div>`}
+function openSheet(html,title,land){$('#sheet').innerHTML=html;$('#sheet').classList.toggle('landsheet',!!land);$('#doc').hidden=false;$('#doc').scrollTop=0;document.title=title}
+$('#stRep').addEventListener('click',()=>{const id=$('#stC').value,c=S.customers[id];if(!c)return toast('Choose a customer.');openSheet(stmtHtml(id,$('#stOpen').checked),'Statement '+c.name+' '+asAt)});
+$('#coAll').addEventListener('click',()=>{const rows=coData().filter(r=>r.a.gross>0.004);if(!rows.length)return toast('No customer with a balance in this list.');
+ openSheet(rows.map((r,i)=>stmtHtml(r.id,true).replace('<div class="stm">',`<div class="stm ${i<rows.length-1?'pb':''}">`)).join(''),'Statements '+asAt);toast(rows.length+' statements ready: click Print / Save as PDF')});
+$('#coP').addEventListener('click',()=>{const rows=coData(),t=coTotals(rows),e=$('#coE').value;
+ const html=`<div class="stm land">${repHead('CUSTOMER OUTSTANDING',`As at <b>${esc(fd(asAt))}</b><br>${e?esc(e==='-'?'Unassigned':S.execs[e]?.name||''):'All executives'} · USD`)}
+ <div class="tiles"><div class="tile"><div class="k">Customers</div><div class="v">${rows.length}</div></div><div class="tile due"><div class="k">Total outstanding</div><div class="v">$${money(t.out)}</div></div><div class="tile ${t.od>0?'od':''}"><div class="k">Overdue</div><div class="v">$${money(t.od)}</div></div><div class="tile ${t.b[4]>0?'od':''}"><div class="k">90+ days late</div><div class="v">$${money(t.b[4])}</div></div></div>
+ <h3>Ageing</h3>${ageBlock(t.b)}
+ <table class="tx"><thead><tr><th>Customer</th><th>Executive</th><th class="r">Outstanding</th>${B.map(b=>`<th class="r">${b}</th>`).join('')}<th class="r">Overdue</th><th class="r">Days late</th></tr></thead><tbody>
+ ${rows.map(r=>`<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.exec)}</td><td class="r"><b>${money(r.a.out)}</b></td>${r.a.b.map(v=>`<td class="r">${v?money(v):'–'}</td>`).join('')}<td class="r">${r.a.od?money(r.a.od):'–'}</td><td class="r">${r.old||''}</td></tr>`).join('')}
+ </tbody><tfoot><tr><td colspan="2">Total</td><td class="r">${money(t.out)}</td>${t.b.map(v=>`<td class="r">${money(v)}</td>`).join('')}<td class="r">${money(t.od)}</td><td></td></tr></tfoot></table>
+ <div class="gen">Generated ${esc(fd(today()))} · Receivables tracker</div></div>`;openSheet(html,'Customer outstanding '+asAt)});
+
+/* ---------- expected commission on outstanding ---------- */
+function renderCmFuture(){const e=$('#cmExec').value,rows=R.filter(r=>r.out>0.004&&r.date&&(!e||r.execId===e));const E={};
+ for(const r of rows){const d=diff(asAt,r.date),rt=rateFor(d,asAt),o=(E[r.execId]=E[r.execId]||{out:0,comm:0,pen:0,late:0,n:0});o.n++;o.out+=r.out;const c=r.out*rt/100;if(c<0){o.pen+=c;o.late+=r.out}else o.comm+=c}
+ $('#cmFutNote').innerHTML=`If every open invoice were collected on <b>${esc(fd(asAt))}</b>, using the rate for its age today. The executive is taken from each customer's record (Customers tab). Amounts loaded with the opening data (Import) earn no commission because their receipt dates are not known; commission starts with the payments Finance records from now on.`;
+ const ks=Object.keys(E).sort((a,b)=>E[b].out-E[a].out),T=ks.reduce((t,k)=>(t.out+=E[k].out,t.comm+=E[k].comm,t.pen+=E[k].pen,t.late+=E[k].late,t.n+=E[k].n,t),{out:0,comm:0,pen:0,late:0,n:0});
+ $('#cmFut').innerHTML='<thead><tr><th>Executive</th><th class="num">Open invoices</th><th class="num">Outstanding</th><th class="num">Commission if collected now</th><th class="num">Over 130 days (penalty)</th><th class="num">Penalty</th><th class="num">Net</th></tr></thead><tbody>'+
+ (ks.length?ks.map(k=>{const o=E[k];return`<tr><td><b>${esc(S.execs[k]?.name||'Unassigned')}</b></td><td class="num">${o.n}</td><td class="num">${money(o.out)}</td><td class="num">${money(o.comm)}</td><td class="num ${o.late>0?'red':''}">${money(o.late)}</td><td class="num ${o.pen<0?'red':''}">${money(o.pen)}</td><td class="num"><b>${money(o.comm+o.pen)}</b></td></tr>`}).join('')+`</tbody><tfoot><tr><td><b>Total</b></td><td class="num"><b>${T.n}</b></td><td class="num"><b>${money(T.out)}</b></td><td class="num"><b>${money(T.comm)}</b></td><td class="num"><b>${money(T.late)}</b></td><td class="num"><b>${money(T.pen)}</b></td><td class="num"><b>${money(T.comm+T.pen)}</b></td></tr></tfoot>`:'<tr><td colspan="7" class="muted">No open invoices.</td></tr></tbody>')}
 
 /* ---------- customers, executives, users ---------- */
 function renderCustomers(){
@@ -1073,7 +1226,7 @@ function fillSelects(){
  opts($('#stC'),all,null);if(!$('#stC').value&&all.length)$('#stC').value=all[0][0];
  const ex=byName(S.execs).map(([id,e])=>[id,e.name]);
  opts($('#cusForm').execId,ex,'Unassigned');opts($('#colForm').execId,ex,'Unassigned');opts($('#usrForm').execId,ex,'Not linked');
- opts($('#fOdE'),[...ex,['-','Unassigned']],'All executives');opts($('#cmExec'),ex,'All executives');
+ opts($('#fOdE'),[...ex,['-','Unassigned']],'All executives');opts($('#coE'),[...ex,['-','Unassigned']],'All executives');opts($('#cmExec'),ex,'All executives');
  fillInvSelect();fillLists();
 }
 function fillInvSelect(keep){
@@ -1087,8 +1240,9 @@ function fillInvSelect(keep){
 function render(){
  R=compute();fillSelects();
  {const f=$('#invForm');if(!f.id.value&&f.no.dataset.auto==='1'&&document.activeElement!==f.no)f.no.value=nextInvNo()}
+ {const f=$('#piForm');$('#piNoHint').textContent=f.id.value?'Only change it if really needed':'Leave empty for the next automatic number, or type your own'}
  for(const k in editing){const m=conflict(k,editing[k].id);if(m)$('#'+k+'Err').textContent=m}
- renderSummary();renderReports();renderPis();renderInvoices();renderCollections();renderCommission();renderOverdue();renderStatement();renderCustomers();renderExecs();renderUsers();
+ renderSummary();renderReports();renderPis();renderInvoices();renderCollections();renderCommission();renderCmFuture();renderOverdue();renderCustOut();renderStatement();renderCustomers();renderExecs();renderUsers();
 }
 
 /* ---------- printing ---------- */
@@ -1182,7 +1336,7 @@ $('#stCopy').addEventListener('click',async()=>{const c=S.customers[$('#stC').va
  try{await navigator.clipboard.writeText(rows.map(r=>r.join('\t')).join('\n'));toast('Statement copied. Paste it into Excel or an email.')}catch{toast('Copy was blocked by the browser.')}});
 
 /* ---------- tabs and permissions ---------- */
-const TABS=[['summary','Summary'],['reports','Reports'],['pis','Proforma invoices'],['invoices','Invoices'],['collections','Collections'],['commission','Commission'],['overdue','Overdue'],['statement','Customer statement'],['customers','Customers'],['executives','Executives'],['users','Users','admin'],['import','Import','admin'],['history','History','admin']];
+const TABS=[['summary','Summary'],['reports','Reports'],['pis','Proforma invoices'],['invoices','Invoices'],['collections','Collections'],['commission','Commission'],['overdue','Overdue'],['custout','Customer outstanding'],['statement','Customer statement'],['customers','Customers'],['executives','Executives'],['users','Users','admin'],['import','Import','admin'],['history','History','admin']];
 const allowed=t=>!t[2]||CAN.admin();
 function buildNav(){$('#nav').innerHTML=TABS.filter(allowed).map(([id,l])=>`<a href="#${id}">${l}${id==='overdue'?'<span class="ct" id="odCt" hidden></span>':''}</a>`).join('');
  $$('[data-perm]').forEach(e=>e.hidden=!(e.dataset.perm==='sales'?CAN.sales():e.dataset.perm==='stores'?CAN.stores():e.dataset.perm==='finance'?CAN.fin():CAN.admin()));route()}
@@ -1282,9 +1436,9 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button,a[d
 ['#fColQ','#fColC'].forEach(s=>$(s).addEventListener('input',renderCollections));
 ['#fPiQ','#fPiS'].forEach(s=>$(s).addEventListener('input',renderPis));
 ['#rFrom','#rTo'].forEach(s=>$(s).addEventListener('input',renderReports));
-['#cmMonth','#cmExec'].forEach(s=>$(s).addEventListener('input',renderCommission));
+['#cmMonth','#cmExec'].forEach(s=>$(s).addEventListener('input',()=>{renderCommission();renderCmFuture()}));
 $('#fCusQ').addEventListener('input',renderCustomers);
-$('#fOdE').addEventListener('input',renderOverdue);
+$('#fOdE').addEventListener('input',renderOverdue);['#coQ','#coE','#coSort','#coBal'].forEach(k=>$(k).addEventListener('input',renderCustOut));
 $('#stC').addEventListener('input',renderStatement);$('#stOpen').addEventListener('input',renderStatement);
 $('#asat').addEventListener('change',()=>{asAt=$('#asat').value||today();$('#asat').value=asAt;render()});
 $('#todayBtn').addEventListener('click',()=>{asAt=today();$('#asat').value=asAt;render()});
