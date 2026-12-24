@@ -1012,7 +1012,7 @@ $('#usrForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.t
   if(d.id){const{error}=await sb.from('profiles').update({full_name:d.fullName,job_title:d.jobTitle,department:d.department,role:r,exec_id:d.execId||null,updated_at:new Date().toISOString()}).eq('id',d.id);
    if(error){err.textContent='Could not save: '+error.message;return}S.profiles[d.id]={...S.profiles[d.id],fullName:d.fullName,jobTitle:d.jobTitle,department:d.department,role:r,execId:d.execId};toast('Profile saved');resetForm('usr');render()}
   else{const res=await callAdmin({action:'create',email:d.email,password:d.password,full_name:d.fullName,job_title:d.jobTitle,department:d.department,role:r,exec_id:d.execId||null});
-   if(res.error){err.textContent=res.error;return}toast('Profile created. Give '+d.email+' the temporary password.');resetForm('usr');await reloadTable('profiles')}
+   if(res.error){err.textContent=res.error;return}toast(res.existed?'This email already had a login: its profile is now completed and the password set. Give '+d.email+' the temporary password.':'Profile created. Give '+d.email+' the temporary password.');resetForm('usr');await reloadTable('profiles')}
  }finally{btn.disabled=false}});
 async function callAdmin(body){if(!sb)return{error:'Not connected.'};
  try{const{data,error}=await sb.functions.invoke('admin-users',{body});
