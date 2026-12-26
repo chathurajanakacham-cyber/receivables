@@ -151,7 +151,7 @@ textarea{min-height:88px;resize:vertical}
 <datalist id="dlShip"><option>D2D</option><option>EXW</option><option>BY SEA</option><option>BY AIR</option><option>COURIER</option><option>FOB</option><option>CIF</option><option>CNF</option><option>DAP</option></datalist>
 <datalist id="dlTerm"><option>CASH ON DELIVERY</option><option>AGAINST DELIVERY</option><option>ADVANCE PAYMENT</option><option>TT IN ADVANCE</option><option>30 DAYS CREDIT</option><option>45 DAYS CREDIT</option><option>60 DAYS CREDIT</option><option>90 DAYS CREDIT</option><option>LC AT SIGHT</option></datalist>
 <datalist id="dlPk"><option>BOXES</option><option>BAGS</option><option>CARTONS</option><option>ROLLS</option><option>PALLETS</option></datalist>
-<datalist id="dlOpenInv"></datalist><datalist id="dlRef"></datalist><datalist id="dlColor"></datalist><datalist id="dlDesc"></datalist><datalist id="dlCat"></datalist><datalist id="dlJob"><option>Administrator</option><option>Managing Director</option><option>General Manager</option><option>System Administrator</option><option>Marketing Executive</option><option>Finance Manager</option><option>Stores Manager</option><option>Marketing Manager</option><option>Finance Officer</option><option>Accountant</option><option>Store Keeper</option><option>General Manager</option><option>Production Manager</option></datalist>
+<datalist id="dlOpenInv"></datalist><datalist id="dlRef"></datalist><datalist id="dlColor"></datalist><datalist id="dlDesc"></datalist><datalist id="dlCat"></datalist><datalist id="dlJob"><option>Administrator</option><option>Managing Director</option><option>General Manager</option><option>System Administrator</option><option>Marketing Executive</option><option>Marketing Coordinator</option><option>Finance Manager</option><option>Stores Manager</option><option>Marketing Manager</option><option>Finance Officer</option><option>Accountant</option><option>Store Keeper</option><option>General Manager</option><option>Production Manager</option></datalist>
 
 <section class="view" id="v-summary">
  <div class="hero">
@@ -593,6 +593,10 @@ const dmy=s=>{if(!s)return'';const[y,m,d]=String(s).split('-');return`${d}/${m}/
 const monLbl=m=>{const[y,mm]=m.split('-').map(Number);return new Date(y,mm-1,1).toLocaleDateString('en-GB',{month:'short',year:'numeric'})};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const byName=o=>Object.entries(o).sort((a,b)=>String(a[1].name).localeCompare(String(b[1].name)));
+let myProf={};
+/* commission visibility: everyone except Marketing sees all; a marketing executive (linked to an executive) sees only their own; a Marketing Coordinator, or marketing staff with no linked executive, sees none */
+const CV=()=>{if(role!=='marketing')return'all';if(/coordinat/i.test(myProf.job_title||''))return'none';return myProf.exec_id?'own':'none'};
+const seeComm=execId=>{const v=CV();return v==='all'||(v==='own'&&execId===myProf.exec_id)};
 const CAN={sales:()=>role==='admin'||role==='marketing',stores:()=>role==='admin'||role==='stores',fin:()=>role==='admin'||role==='finance',admin:()=>role==='admin'};
 let asAt=today();
 $('#asat').value=asAt;
@@ -640,7 +644,7 @@ function rateFor(days,date){for(const[max,r]of ratesAt(date))if(max==null||max==
 function bracketOf(days,rates){let lo=0;for(const[max]of(rates||ratesAt())){if(max==null||max==='')return`Over ${lo-1} days`;if(days<=max)return`${lo}–${max} days`;lo=+max+1}return''}
 function payRow(id,p){const inv=S.invoices[p.invId]||{},c=S.customers[inv.custId]||{},execId=p.execId||c.execId||'';
  const b0=baseDate(inv),days=b0&&p.date?Math.max(0,diff(p.date,b0)):0,excl=p.method==='Credit Note'||p.method==='Opening balance',rate=excl?0:rateFor(days,p.date);
- return{id,date:p.date,amount:+p.amount||0,inv,invNo:inv.no||'',invDate:inv.date||'',baseDate:b0,cust:c.name||'',execId,exec:S.execs[execId]?.name||'Unassigned',days,rate,bracket:excl?(p.method==='Opening balance'?'Opening balance (no commission)':'Credit note (no commission)'):bracketOf(days,ratesAt(p.date)),comm:m2((+p.amount||0)*rate/100),method:p.method,ref:p.ref,remarks:p.remarks,by:p.updatedBy}}
+ return{id,date:p.date,amount:+p.amount||0,inv,invNo:inv.no||'',invDate:inv.date||'',baseDate:b0,cust:c.name||'',execId,exec:S.execs[execId]?.name||'Unassigned',days,rate,bracket:excl?(p.method==='Opening balance'?'Opening balance (no commission)':'Credit note (no commission)'):bracketOf(days,ratesAt(p.date)),comm:seeComm(execId)?m2((+p.amount||0)*rate/100):0,hidden:!seeComm(execId),method:p.method,ref:p.ref,remarks:p.remarks,by:p.updatedBy}}
 const payRows=(from,to)=>Object.entries(S.payments).filter(([,p])=>p.date&&(!from||p.date>=from)&&(!to||p.date<=to)).map(([id,p])=>payRow(id,p)).sort((a,b)=>a.date<b.date?-1:1);
 const monthEnd=m=>{const[y,mm]=m.split('-').map(Number);return ymd(new Date(y,mm,0))};
 
@@ -771,10 +775,10 @@ function renderReports(){const D=repData();if(!D)return;
  const piV=D.pis.reduce((s,[,p])=>s+(+p.total||0),0),invV=D.invs.reduce((s,[,v])=>s+(+v.value||0),0),colV=D.pays.reduce((s,p)=>s+p.amount,0),comm=D.pays.reduce((s,p)=>s+p.comm,0);
  const wDays=colV?D.pays.reduce((s,p)=>s+p.days*p.amount,0)/colV:0;const conv=D.pis.length?D.pis.filter(([,p])=>p.status==='Invoiced').length/D.pis.length*100:0;
  const nowA=agg(D.now);
- $('#rKpi').innerHTML=[['PIs issued',`$${money(piV)}`,`${D.pis.length} PIs · ${conv.toFixed(0)}% invoiced`],['Invoiced (sales)',`$${money(invV)}`,`${D.invs.length} invoices`],['Collected',`$${money(colV)}`,`${D.pays.length} receipts`],['Average days to collect',wDays?Math.round(wDays)+' days':'–','weighted by amount'],['Commission earned',`$${money(comm)}`,'all executives'],['Outstanding today',`$${money(nowA.out)}`,`$${money(nowA.od)} overdue`]].map(([l,v,s])=>`<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
+ $('#rKpi').innerHTML=[['PIs issued',`$${money(piV)}`,`${D.pis.length} PIs · ${conv.toFixed(0)}% invoiced`],['Invoiced (sales)',`$${money(invV)}`,`${D.invs.length} invoices`],['Collected',`$${money(colV)}`,`${D.pays.length} receipts`],['Average days to collect',wDays?Math.round(wDays)+' days':'–','weighted by amount'],...(CV()==='none'?[]:[['Commission earned',`$${money(comm)}`,CV()==='own'?'your own only':'all executives']]),['Outstanding today',`$${money(nowA.out)}`,`$${money(nowA.od)} overdue`]].map(([l,v,s])=>`<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
  const mx=Math.max(1,...D.ms.map(m=>Math.max(D.M[m].inv,D.M[m].col)));
  $('#rMonths').innerHTML=D.ms.map(m=>`<div class="hbar"><span>${esc(monLbl(m))}</span><div style="display:grid;gap:3px"><div class="t"><span style="width:${D.M[m].inv/mx*100}%;background:var(--nv)"></span></div><div class="t"><span style="width:${D.M[m].col/mx*100}%;background:var(--y)"></span></div></div><span class="v">$${money(D.M[m].inv)}<br><span class="muted">$${money(D.M[m].col)}</span></span></div>`).join('');
- $('#rMonthT').innerHTML='<thead><tr><th>Month</th><th class="num">PIs issued</th><th class="num">Invoiced</th><th class="num">Collected</th><th class="num">Commission</th></tr></thead><tbody>'+D.ms.map(m=>`<tr><td>${esc(monLbl(m))}</td><td class="num">${money(D.M[m].pi)}</td><td class="num">${money(D.M[m].inv)}</td><td class="num">${money(D.M[m].col)}</td><td class="num">${money(D.M[m].comm)}</td></tr>`).join('')+`</tbody><tfoot><tr><td>Total</td><td class="num">${money(piV)}</td><td class="num">${money(invV)}</td><td class="num">${money(colV)}</td><td class="num">${money(comm)}</td></tr></tfoot>`;
+ $('#rMonthT').innerHTML='<thead><tr><th>Month</th><th class="num">PIs issued</th><th class="num">Invoiced</th><th class="num">Collected</th>'+(CV()==='none'?'':`<th class="num">${CV()==='own'?'Your commission':'Commission'}</th>`)+'</tr></thead><tbody>'+D.ms.map(m=>`<tr><td>${esc(monLbl(m))}</td><td class="num">${money(D.M[m].pi)}</td><td class="num">${money(D.M[m].inv)}</td><td class="num">${money(D.M[m].col)}</td>${CV()==='none'?'':`<td class="num">${money(D.M[m].comm)}</td>`}</tr>`).join('')+`</tbody><tfoot><tr><td>Total</td><td class="num">${money(piV)}</td><td class="num">${money(invV)}</td><td class="num">${money(colV)}</td>${CV()==='none'?'':`<td class="num">${money(comm)}</td>`}</tr></tfoot>`;
  const C={};for(const[,v]of D.invs){const k=v.custId;(C[k]=C[k]||{inv:0,col:0,days:0,amt:0}).inv+=+v.value||0}
  for(const p of D.pays){const k=p.inv.custId;const o=(C[k]=C[k]||{inv:0,col:0,days:0,amt:0});o.col+=p.amount;o.days+=p.days*p.amount;o.amt+=p.amount}
  const topC=Object.entries(C).sort((a,b)=>b[1].inv-a[1].inv).slice(0,10);
@@ -785,7 +789,7 @@ function renderReports(){const D=repData();if(!D)return;
  const E={};const ek=id=>E[id||'']=E[id||'']||{pi:0,inv:0,col:0,dw:0,comm:0};
  for(const[,p]of D.pis)ek(p.execId).pi+=+p.total||0;for(const[,v]of D.invs)ek(S.customers[v.custId]?.execId).inv+=+v.value||0;
  for(const p of D.pays){const o=ek(p.execId);o.col+=p.amount;o.dw+=p.days*p.amount;o.comm+=p.comm}
- $('#rExec').innerHTML='<thead><tr><th>Executive</th><th class="num">PIs issued</th><th class="num">Invoiced</th><th class="num">Collected</th><th class="num">Avg days</th><th class="num">Commission</th><th class="num">Overdue today</th></tr></thead><tbody>'+(Object.keys(E).length?Object.entries(E).map(([id,o])=>`<tr><td>${esc(S.execs[id]?.name||'Unassigned')}</td><td class="num">${money(o.pi)}</td><td class="num">${money(o.inv)}</td><td class="num">${money(o.col)}</td><td class="num">${o.col?Math.round(o.dw/o.col):'–'}</td><td class="num ${o.comm<0?'red':''}">${money(o.comm)}</td><td class="num">${money(agg(D.now.filter(r=>r.execId===id)).od)}</td></tr>`).join(''):'<tr><td colspan="7" class="muted">No activity in this period.</td></tr>')+'</tbody>';
+ $('#rExec').innerHTML='<thead><tr><th>Executive</th><th class="num">PIs issued</th><th class="num">Invoiced</th><th class="num">Collected</th><th class="num">Avg days</th>'+(CV()==='none'?'':'<th class="num">Commission</th>')+'<th class="num">Overdue today</th></tr></thead><tbody>'+(Object.keys(E).length?Object.entries(E).map(([id,o])=>`<tr><td>${esc(S.execs[id]?.name||'Unassigned')}</td><td class="num">${money(o.pi)}</td><td class="num">${money(o.inv)}</td><td class="num">${money(o.col)}</td><td class="num">${o.col?Math.round(o.dw/o.col):'–'}</td>${CV()==='none'?'':seeComm(id)?`<td class="num ${o.comm<0?'red':''}">${money(o.comm)}</td>`:'<td class="num muted">–</td>'}<td class="num">${money(agg(D.now.filter(r=>r.execId===id)).od)}</td></tr>`).join(''):'<tr><td colspan="7" class="muted">No activity in this period.</td></tr>')+'</tbody>';
  const SP={};for(const p of D.pays)SP[p.bracket]=(SP[p.bracket]||0)+p.amount;const sm=Math.max(1,...Object.values(SP));
  const lbls=[...new Set(D.pays.map(p=>p.bracket))].sort((x,y)=>(parseInt(x.replace(/^Over /,''))+(x.startsWith('Over')?1e5:0)||1e6)-(parseInt(y.replace(/^Over /,''))+(y.startsWith('Over')?1e5:0)||1e6));
  $('#rSpeed').innerHTML=D.pays.length?lbls.map((lbl,i)=>{const v=SP[lbl]||0,r=D.pays.find(p=>p.bracket===lbl)?.rate??0;return`<div class="hbar" style="grid-template-columns:150px minmax(0,1fr) 110px"><span>${esc(lbl)}</span><div class="t"><span style="width:${v/sm*100}%;background:${r<0?'var(--r)':r>=1.4?'var(--g)':'var(--y)'}"></span></div><span class="v">$${money(v)}</span></div>`}).join(''):'<div class="empty">No payments in this period.</div>';
@@ -809,7 +813,7 @@ $('#rtForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.ta
  const id=d.id||uid();if(await put('commission_rates',id,{effectiveFrom:d.effectiveFrom,note:d.note,rates:rows})){toast('Commission rates saved');resetForm('rt');$('#rtCard').open=false}});
 
 /* ---------- commission tab ---------- */
-function cmData(){const m=$('#cmMonth').value;if(!m)return[];const e=$('#cmExec').value;return payRows(m+'-01',monthEnd(m)).filter(p=>!e||p.execId===e)}
+function cmData(){const m=$('#cmMonth').value;if(!m)return[];const e=$('#cmExec').value;return payRows(m+'-01',monthEnd(m)).filter(p=>!p.hidden&&(!e||p.execId===e))}
 function renderCommission(){
  const mEnd=$('#cmMonth').value?monthEnd($('#cmMonth').value):today(),mStart=$('#cmMonth').value?$('#cmMonth').value+'-01':today();const rv=rateVersion(mEnd),rr=rv.rates;
  const changed=Object.values(S.commission_rates).some(v=>v.effectiveFrom>mStart&&v.effectiveFrom<=mEnd);
@@ -1085,7 +1089,7 @@ $('#coP').addEventListener('click',()=>{const rows=coData(),t=coTotals(rows),e=$
  <div class="gen">Generated ${esc(fd(today()))} · Receivables tracker</div></div>`;openSheet(html,'Customer outstanding '+asAt)});
 
 /* ---------- expected commission on outstanding ---------- */
-function renderCmFuture(){const e=$('#cmExec').value,rows=R.filter(r=>r.out>0.004&&r.date&&(!e||r.execId===e));const E={};
+function renderCmFuture(){const e=$('#cmExec').value,rows=R.filter(r=>r.out>0.004&&r.date&&seeComm(r.execId)&&(!e||r.execId===e));const E={};
  for(const r of rows){const d=diff(asAt,r.date),rt=rateFor(d,asAt),o=(E[r.execId]=E[r.execId]||{out:0,comm:0,pen:0,late:0,n:0});o.n++;o.out+=r.out;const c=r.out*rt/100;if(c<0){o.pen+=c;o.late+=r.out}else o.comm+=c}
  $('#cmFutNote').innerHTML=`If every open invoice were collected on <b>${esc(fd(asAt))}</b>, using the rate for its age today. The executive is taken from each customer's record (Customers tab). Amounts loaded with the opening data (Import) earn no commission because their receipt dates are not known; commission starts with the payments Finance records from now on.`;
  const ks=Object.keys(E).sort((a,b)=>E[b].out-E[a].out),T=ks.reduce((t,k)=>(t.out+=E[k].out,t.comm+=E[k].comm,t.pen+=E[k].pen,t.late+=E[k].late,t.n+=E[k].n,t),{out:0,comm:0,pen:0,late:0,n:0});
@@ -1339,7 +1343,7 @@ function fillSelects(){
  opts($('#stC'),all,null);if(!$('#stC').value&&all.length)$('#stC').value=all[0][0];
  const ex=byName(S.execs).map(([id,e])=>[id,e.name]);
  opts($('#cusForm').execId,ex,'Unassigned');{const rf=$('#rcForm'),cur=rf.custId.value;opts(rf.custId,byName(S.customers).map(([id,c])=>[id,c.name]),'Choose the customer');rf.custId.value=S.customers[cur]?cur:''}opts($('#colForm').execId,ex,'Unassigned');opts($('#usrForm').execId,ex,'Not linked');
- opts($('#fOdE'),[...ex,['-','Unassigned']],'All executives');opts($('#coE'),[...ex,['-','Unassigned']],'All executives');opts($('#cmExec'),ex,'All executives');
+ opts($('#fOdE'),[...ex,['-','Unassigned']],'All executives');opts($('#coE'),[...ex,['-','Unassigned']],'All executives');if(CV()==='own'){const e=myProf.exec_id;opts($('#cmExec'),ex.filter(([id])=>id===e),null);$('#cmExec').disabled=true}else opts($('#cmExec'),ex,'All executives');
  fillInvSelect();fillLists();
 }
 function fillInvSelect(keep){
@@ -1420,12 +1424,12 @@ function sheetCI(wb){const st=invStatusNow();
 function sheetPI(wb){const rows=[];for(const[,p]of Object.entries(S.pis).sort((a,b)=>(a[1].date||'')<(b[1].date||'')?-1:1)){const c=S.customers[p.custId]||{};
  for(const it of(Array.isArray(p.items)?p.items:[]))rows.push([p.no,xd(p.date),c.name||'',S.execs[p.execId]?.name||'',it.cat||'',it.desc||'',it.ref||'',it.color||'',it.mtr===''?null:+it.mtr,it.yds===''?null:+it.yds,p.priceUnit||'MTR',it.price===''?null:+it.price,+it.amount||0,p.status||'',S.invoices[p.invoiceId]?.no||'',p.paymentTerm||'',p.shipmentMode||'',nm(p.createdBy)])}
  return addTable(wb,'PI register','PIs',[{h:'PI no',w:18},{h:'PI date',w:11,f:F.dmy},{h:'Customer',w:22},{h:'Marketing executive',w:18},{h:'Category',w:10},{h:'Description',w:22},{h:'Ref#',w:12},{h:'Color',w:11},{h:'Qty MTR',w:11,f:F.qty},{h:'Qty YDS',w:11,f:F.qty},{h:'Price per',w:9},{h:'Unit price (USD)',w:14,f:F.usd4},{h:'Amount (USD)',w:14,f:F.usd2},{h:'Status',w:10},{h:'Invoice no',w:12},{h:'Payment term',w:16},{h:'Shipment',w:10},{h:'Created by',w:14}],rows)}
-function sheetCol(wb,rowsIn,name){const rows=(rowsIn||payRows()).map(p=>[xd(p.date),p.invNo,xd(p.invDate),xd(p.baseDate||p.invDate),p.cust,p.exec,p.days,p.amount,p.method||'',p.ref||'',p.bracket,p.rate,p.comm,nm(p.by),p.remarks||'',S.payments[p.id]?.receiptNo||'']);
+function sheetCol(wb,rowsIn,name){const rows=(rowsIn||payRows()).map(p=>[xd(p.date),p.invNo,xd(p.invDate),xd(p.baseDate||p.invDate),p.cust,p.exec,p.days,p.amount,p.method||'',p.ref||'',p.hidden?'':p.bracket,p.hidden?null:p.rate,p.hidden?null:p.comm,nm(p.by),p.remarks||'',S.payments[p.id]?.receiptNo||'']);
  return addTable(wb,name||'Collections',null,[{h:'Receipt date',w:12,f:F.dmy},{h:'Invoice no',w:12},{h:'Invoice date',w:12,f:F.dmy},{h:'Collection start',w:13,f:F.dmy},{h:'Customer',w:22},{h:'Marketing executive',w:18},{h:'Days to collect',w:10,f:F.int},{h:'Amount (USD)',w:14,f:F.usd2},{h:'Method',w:13},{h:'Reference',w:14},{h:'Days bracket',w:16},{h:'Commission %',w:12,f:'0.0'},{h:'Commission (USD)',w:15,f:F.usd2},{h:'Accepted by',w:14},{h:'Remarks',w:20},{h:'Receipt no',w:16}],rows)}
 function sheetOut(wb){const now=compute(today()).filter(r=>r.out>0).sort((a,b)=>b.past-a.past);
  return addTable(wb,'Outstanding',null,[{h:'Customer',w:22},{h:'Marketing executive',w:18},{h:'Invoice no',w:12},{h:'Invoice date',w:12,f:F.dmy},{h:'Due date',w:12,f:F.dmy},{h:'Value (USD)',w:14,f:F.usd2},{h:'Collected (USD)',w:14,f:F.usd2},{h:'Outstanding (USD)',w:15,f:F.usd2},{h:'Days late',w:9,f:F.int},{h:'Aging',w:10},{h:'Status',w:10}],now.map(r=>[r.cust,r.exec,r.no,xd(r.date),xd(r.due),+r.value,r.col,r.out,r.past,r.bucket,r.status]))}
 function sheetCus(wb){return addTable(wb,'Customers',null,[{h:'Code',w:10},{h:'Customer',w:24},{h:'Address',w:30},{h:'Country',w:10},{h:'Marketing executive',w:18},{h:'Contact',w:16},{h:'Phone',w:14},{h:'Email',w:22},{h:'Credit days',w:9,f:F.int},{h:'Payment term',w:16},{h:'Shipment',w:10},{h:'Price per',w:9},{h:'Status',w:9},{h:'Tax no',w:14}],byName(S.customers).map(([,c])=>[c.code||'',c.name,String(c.address||'').replace(/\n/g,', '),c.country||'',S.execs[c.execId]?.name||'',c.contact||'',c.phone||'',c.email||'',+(c.creditDays??30),c.paymentTerm||'',c.shipmentMode||'',c.priceUnit||'MTR',c.status||'Active',c.taxNo||'']))}
-function sheetCommission(wb,month){const rows=payRows(month+'-01',monthEnd(month));const E={};for(const r of rows){const o=(E[r.execId]=E[r.execId]||{n:0,amt:0,earn:0,pen:0});o.n++;o.amt+=r.amount;if(r.comm<0)o.pen+=r.comm;else o.earn+=r.comm}
+function sheetCommission(wb,month){if(CV()==='none')return;const rows=payRows(month+'-01',monthEnd(month)).filter(p=>!p.hidden);const E={};for(const r of rows){const o=(E[r.execId]=E[r.execId]||{n:0,amt:0,earn:0,pen:0});o.n++;o.amt+=r.amount;if(r.comm<0)o.pen+=r.comm;else o.earn+=r.comm}
  addTable(wb,'Commission '+month,null,[{h:'Marketing executive',w:22},{h:'Receipts',w:9,f:F.int},{h:'Collected (USD)',w:15,f:F.usd2},{h:'Commission (USD)',w:15,f:F.usd2},{h:'Penalty (USD)',w:14,f:F.usd2},{h:'Net to pay (USD)',w:15,f:F.usd2}],Object.entries(E).map(([id,o])=>[S.execs[id]?.name||'Unassigned',o.n,o.amt,o.earn,o.pen,m2(o.earn+o.pen)]));
  sheetCol(wb,rows,'Detail '+month)}
 function sheetReport(wb){const D=repData();if(!D)return;
@@ -1450,7 +1454,7 @@ $('#stCopy').addEventListener('click',async()=>{const c=S.customers[$('#stC').va
 
 /* ---------- tabs and permissions ---------- */
 const TABS=[['summary','Summary'],['reports','Reports'],['pis','Proforma invoices'],['invoices','Invoices'],['collections','Collections'],['commission','Commission'],['overdue','Overdue'],['custout','Customer outstanding'],['statement','Customer statement'],['customers','Customers'],['executives','Executives'],['users','Users','admin'],['import','Import','admin'],['history','History','admin']];
-const allowed=t=>!t[2]||CAN.admin();
+const allowed=t=>(!t[2]||CAN.admin())&&!(t[0]==='commission'&&CV()==='none');
 function buildNav(){$('#nav').innerHTML=TABS.filter(allowed).map(([id,l])=>`<a href="#${id}">${l}${id==='overdue'?'<span class="ct" id="odCt" hidden></span>':''}</a>`).join('');
  $$('[data-perm]').forEach(e=>e.hidden=!(e.dataset.perm==='sales'?CAN.sales():e.dataset.perm==='stores'?CAN.stores():e.dataset.perm==='finance'?CAN.fin():CAN.admin()));route()}
 function route(){const ok=TABS.filter(allowed).map(t=>t[0]);const v=ok.includes(location.hash.slice(1))?location.hash.slice(1):'summary';view=v;
@@ -1578,7 +1582,7 @@ async function start(session){
  me={email:session.user.email};meId=me.email;myUid=session.user.id;
  const pr=await sb.from('profiles').select('*').eq('id',myUid).maybeSingle();
  if(pr.error)return showPending(me.email,/relation|does not exist|schema cache/i.test(pr.error.message)?'The database upgrade has not been run yet. Ask the administrator.':'Could not read your profile: '+pr.error.message);
- role=pr.data?.role||'pending';if(role==='accounts')role='finance';
+ role=pr.data?.role||'pending';if(role==='accounts')role='finance';myProf=pr.data||{};
  if(role==='pending')return showPending(me.email);
  $('#login').hidden=true;$('#app').hidden=false;$('#who').textContent=(pr.data?.full_name||me.email)+(pr.data?.job_title?' · '+pr.data.job_title:'');$('#myRole').textContent=(pr.data?.department?pr.data.department+' · ':'')+ROLE_TXT[role];
  buildNav();
