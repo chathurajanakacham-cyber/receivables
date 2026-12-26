@@ -239,7 +239,23 @@ textarea{min-height:88px;resize:vertical}
 </section>
 
 <section class="view" id="v-collections">
- <details class="card" id="colCard" data-perm="finance"><summary id="colTitle">Accept a payment receipt</summary>
+ <details class="card" id="rcCard" data-perm="finance"><summary>Accept a payment receipt</summary>
+  <form id="rcForm" autocomplete="off">
+   <div class="grid">
+    <label>Customer<select name="custId" required></select></label>
+    <label>Receipt date (day the money arrived)<input type="date" name="date" required></label>
+    <label>Amount received ($)<input type="number" name="amount" step="0.01" min="0.01" placeholder="Total of this payment"></label>
+    <label>Receipt no.<input name="receiptNo" placeholder="Automatic - leave empty"></label>
+    <label>Method<select name="method"><option>Fund Transfer</option><option>Bank Deposit</option><option>Cheque</option><option>Cash</option><option>Credit Note</option></select></label>
+    <label>Reference / cheque no.<input name="ref" placeholder="Bank reference, cheque no."></label>
+    <label class="wide">Remarks<input name="remarks" placeholder="Bank, account, anything to print on the receipt"></label>
+   </div>
+   <div id="rcInv" style="margin-top:12px"></div>
+   <div class="hint" id="rcSum"></div>
+   <div class="acts"><button type="submit">Accept payment and make receipt</button><button type="button" class="ghost" id="rcAuto">Apply to oldest invoices first</button><button type="button" class="ghost" id="rcClear">Clear</button><span class="err" id="rcErr"></span></div>
+  </form>
+ </details>
+ <details class="card" id="colCard" data-perm="admin"><summary id="colTitle">Correct one payment (administrator)</summary>
   <form id="colForm" autocomplete="off"><input type="hidden" name="id">
    <div class="grid">
     <label>Receipt date (day Finance accepts it)<input type="date" name="date" required></label>
@@ -890,11 +906,11 @@ const strip=o=>{const c={...o};for(const k of['createdBy','createdAt','updatedBy
 /* ---------- collections ---------- */
 function renderCollections(){
  const q=$('#fColQ').value.trim().toLowerCase(),c=$('#fColC').value;
- const rows=Object.entries(S.payments).map(([id,p])=>payRow(id,p)).filter(r=>(!c||r.inv.custId===c)&&(!q||(r.invNo+' '+r.cust+' '+(r.ref||'')).toLowerCase().includes(q))).sort((a,b)=>a.date<b.date?1:-1);
+ const rows=Object.entries(S.payments).map(([id,p])=>payRow(id,p)).filter(r=>(!c||r.inv.custId===c)&&(!q||(r.invNo+' '+r.cust+' '+(r.ref||'')+' '+(S.payments[r.id].receiptNo||'')).toLowerCase().includes(q))).sort((a,b)=>a.date<b.date?1:-1);
  const tot=rows.reduce((s,r)=>s+r.amount,0);
- $('#tCol').innerHTML='<thead><tr><th>Receipt date</th><th>Customer</th><th>Invoice</th><th class="num">Amount</th><th>Collected by</th><th class="num">Days</th><th>Method / reference</th><th></th></tr></thead><tbody>'+
-  (rows.length?rows.map(r=>`<tr><td>${esc(fd(r.date))}</td><td>${esc(r.cust)}</td><td>${esc(r.invNo)}</td><td class="num"><b>${money(r.amount)}</b></td><td>${esc(r.exec)}</td><td class="num">${r.days}</td><td>${esc([r.method,r.ref,r.remarks].filter(Boolean).join(' · '))}${byLine(S.payments[r.id])}</td><td><div class="rowacts">${CAN.admin()?`<button class="ghost sm" data-ec="${esc(r.id)}">Edit</button>`:''}${CAN.admin()?`<button class="danger sm" data-dc="${esc(r.id)}">Delete</button>`:''}</div></td></tr>`).join(''):`<tr><td colspan="8"><div class="empty">No payments accepted yet.</div></td></tr>`)+
-  `</tbody><tfoot><tr><td>Total</td><td></td><td></td><td class="num">${money(tot)}</td><td colspan="4"></td></tr></tfoot>`;
+ $('#tCol').innerHTML='<thead><tr><th>Receipt date</th><th>Customer</th><th>Invoice</th><th class="num">Amount</th><th>Collected by</th><th class="num">Days</th><th>Method / reference</th><th>Receipt</th><th></th></tr></thead><tbody>'+
+  (rows.length?rows.map(r=>`<tr><td>${esc(fd(r.date))}</td><td>${esc(r.cust)}</td><td>${esc(r.invNo)}</td><td class="num"><b>${money(r.amount)}</b></td><td>${esc(r.exec)}</td><td class="num">${r.days}</td><td>${esc([r.method,r.ref,r.remarks].filter(Boolean).join(' · '))}${byLine(S.payments[r.id])}</td><td>${esc(S.payments[r.id].receiptNo||'')}<div><button class="ghost sm" data-rcp="${esc(r.id)}">Receipt</button></div></td><td><div class="rowacts">${CAN.admin()?`<button class="ghost sm" data-ec="${esc(r.id)}">Edit</button>`:''}${CAN.admin()?`<button class="danger sm" data-dc="${esc(r.id)}">Delete</button>`:''}</div></td></tr>`).join(''):`<tr><td colspan="9"><div class="empty">No payments accepted yet.</div></td></tr>`)+
+  `</tbody><tfoot><tr><td>Total</td><td></td><td></td><td class="num">${money(tot)}</td><td colspan="5"></td></tr></tfoot>`;
 }
 function colInfo(){const f=$('#colForm'),r=compute('9999-12-31').find(x=>x.id===f.invId.value);
  if(!r){$('#colInfo').textContent='';return}
@@ -933,6 +949,77 @@ function renderStatement(){
 
 /* customer form: payment term follows credit days unless typed by hand */
 document.addEventListener('input',e=>{const f=$('#cusForm');if(!f||e.target.form!==f||e.target.name!=='creditDays')return;if(isAutoTerm(f.paymentTerm.value))f.paymentTerm.value=termFor({creditDays:f.creditDays.value})});
+
+
+/* ---------- payment receipt: one payment from a customer, spread over its open invoices ---------- */
+const RC={alloc:{},manual:false};
+const rcOpen=cid=>{const now=new Map(R.map(r=>[r.id,r]));return compute('9999-12-31').filter(r=>r.custId===cid&&r.out>0.004).map(r=>{const n=now.get(r.id);return{...r,past:n?n.past:0,due:n?n.due:r.due,wait:n?n.wait:r.wait}}).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:String(a.no).localeCompare(String(b.no)))};
+function nextReceiptNo(){const yy=String(new Date().getFullYear()).slice(2),pre=`${CO.invPrefix}/RC/${yy}/`;let mx=0;for(const p of Object.values(S.payments)){const m=String(p.receiptNo||'').match(/\/RC\/(\d+)\/(\d+)$/);if(m&&m[1]===yy)mx=Math.max(mx,+m[2])}return pre+String(mx+1).padStart(4,'0')}
+function rcAutoApply(){const f=$('#rcForm'),amt=+f.amount.value||0;RC.alloc={};let left=amt;for(const r of rcOpen(f.custId.value)){if(left<=0.004)break;const a=m2(Math.min(r.out,left));RC.alloc[r.id]=a;left=m2(left-a)}drawRc()}
+function drawRc(){const f=$('#rcForm'),cid=f.custId.value,box=$('#rcInv'),sum=$('#rcSum');
+ if(!cid){box.innerHTML='';sum.innerHTML='Choose the customer to see its open invoices.';return}
+ const rows=rcOpen(cid),tot=rows.reduce((t,r)=>t+r.out,0);
+ if(!rows.length){box.innerHTML='<div class="empty">This customer has no open invoices.</div>';sum.innerHTML='';return}
+ box.innerHTML=`<div class="muted" style="font-size:14px;margin-bottom:6px"><b>${rows.length}</b> open invoice${rows.length>1?'s':''}, total outstanding <b>$${money(tot)}</b>. Tick the invoices this payment is for; change the amount on a line for a part payment.</div><div class="scroll"><table class="stack"><thead><tr><th></th><th>Invoice</th><th>Invoice date</th><th>Due date</th><th class="num">Days late</th><th class="num">Value</th><th class="num">Paid before</th><th class="num">Outstanding</th><th class="num">Apply now ($)</th><th class="num">Left after</th></tr></thead><tbody>`+
+  rows.map(r=>{const a=RC.alloc[r.id]||0;return`<tr><td><input type="checkbox" data-rck="${esc(r.id)}" ${a>0?'checked':''} style="width:20px;min-height:20px" aria-label="Pay ${esc(r.no)}"></td><td><b>${esc(r.no)}</b>${r.pi?`<div class="by">${esc(r.pi)}</div>`:''}</td><td>${esc(fd(r.date))}</td><td>${r.wait?'<span class="muted">After PI completes</span>':esc(fd(r.due))}</td><td class="num ${r.past>0?'red':''}">${r.past||''}</td><td class="num">${money(r.value)}</td><td class="num">${money(r.col)}</td><td class="num"><b>${money(r.out)}</b></td><td class="num"><input type="number" step="0.01" min="0" data-rca="${esc(r.id)}" value="${a?a.toFixed(2):''}" style="width:110px;text-align:right"></td><td class="num">${money(r.out-a)}</td></tr>`}).join('')+'</tbody></table></div>';
+ const al=m2(Object.values(RC.alloc).reduce((t,v)=>t+(+v||0),0)),amt=+f.amount.value||0,dif=m2(amt-al);
+ sum.innerHTML=`Amount received <b>$${money(amt)}</b> · applied to invoices <b>$${money(al)}</b> · `+(Math.abs(dif)<0.005?'<span style="color:var(--g)"><b>fully applied</b></span>':dif>0?`<span class="red"><b>$${money(dif)} not applied yet</b></span>`:`<span class="red"><b>$${money(-dif)} more applied than received</b></span>`)+` · open invoices still to pay after this receipt <b>$${money(tot-al)}</b>`}
+function rcReset(){const f=$('#rcForm');f.reset();f.date.value=today();RC.alloc={};RC.manual=false;$('#rcErr').textContent='';drawRc()}
+function rcStart(cid,invId){const f=$('#rcForm');rcReset();f.custId.value=cid;if(invId){const r=rcOpen(cid).find(x=>x.id===invId);if(r){RC.alloc[invId]=m2(r.out);f.amount.value=m2(r.out).toFixed(2)}}drawRc();$('#rcCard').open=true;$('#rcCard').scrollIntoView({behavior:'smooth',block:'start'});setTimeout(()=>f.amount.focus(),80)}
+$('#rcForm').custId.addEventListener('change',()=>{RC.alloc={};RC.manual=false;if(+$('#rcForm').amount.value)rcAutoApply();else drawRc()});
+$('#rcForm').amount.addEventListener('input',()=>{if(!RC.manual)rcAutoApply();else drawRc()});
+$('#rcAuto').addEventListener('click',()=>{RC.manual=false;rcAutoApply()});
+$('#rcClear').addEventListener('click',rcReset);
+$('#rcInv').addEventListener('change',e=>{const k=e.target.dataset.rck;if(!k)return;const f=$('#rcForm'),r=rcOpen(f.custId.value).find(x=>x.id===k);if(!r)return;RC.manual=true;
+ if(e.target.checked){const amt=+f.amount.value||0,used=Object.values(RC.alloc).reduce((t,v)=>t+(+v||0),0),left=m2(amt-used);
+  if(!amt||f.amount.dataset.auto==='1'){RC.alloc[k]=m2(r.out);f.amount.dataset.auto='1';f.amount.value=m2(Object.values(RC.alloc).reduce((t,v)=>t+(+v||0),0)).toFixed(2)}else RC.alloc[k]=m2(Math.min(r.out,Math.max(left,0))||r.out)}
+ else{delete RC.alloc[k];if(f.amount.dataset.auto==='1')f.amount.value=m2(Object.values(RC.alloc).reduce((t,v)=>t+(+v||0),0)).toFixed(2)||''}
+ drawRc()});
+$('#rcInv').addEventListener('input',e=>{const k=e.target.dataset.rca;if(!k)return;RC.manual=true;const v=+e.target.value||0;if(v>0)RC.alloc[k]=m2(v);else delete RC.alloc[k];
+ const f=$('#rcForm');if(f.amount.dataset.auto==='1')f.amount.value=m2(Object.values(RC.alloc).reduce((t,x)=>t+(+x||0),0)).toFixed(2);
+ const sel=[e.target.selectionStart,e.target.selectionEnd];drawRc();const el=document.querySelector(`[data-rca="${CSS.escape(k)}"]`);if(el){el.focus();try{el.setSelectionRange(...sel)}catch{}}});
+$('#rcForm').amount.addEventListener('keydown',()=>{$('#rcForm').amount.dataset.auto='0'});
+$('#rcForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,err=$('#rcErr');err.textContent='';
+ const cid=f.custId.value,c=S.customers[cid];if(!c)return err.textContent='Choose the customer.';if(!f.date.value)return err.textContent='Enter the receipt date.';
+ const amt=m2(+f.amount.value||0);if(amt<=0)return err.textContent='Enter the amount received.';
+ const open=rcOpen(cid),lines=open.filter(r=>(RC.alloc[r.id]||0)>0).map(r=>({r,a:m2(RC.alloc[r.id])}));
+ if(!lines.length)return err.textContent='Tick at least one invoice for this payment.';
+ const bad=lines.find(l=>l.a>l.r.out+0.004);if(bad)return err.textContent=`${bad.r.no}: $${money(bad.a)} is more than its outstanding $${money(bad.r.out)}.`;
+ const al=m2(lines.reduce((t,l)=>t+l.a,0));if(Math.abs(al-amt)>0.004){const totOut=open.reduce((t,r)=>t+r.out,0);return err.textContent=amt>totOut+0.004?`$${money(amt)} is more than this customer's total outstanding of $${money(totOut)}. Check the amount, or ask the administrator about the extra.`:`The invoices add up to $${money(al)} but the amount received is $${money(amt)}. Make them equal.`}
+ let no=f.receiptNo.value.trim();if(no&&Object.values(S.payments).some(p=>String(p.receiptNo||'').toLowerCase()===no.toLowerCase()))return err.textContent=`Receipt number ${no} is already used. Leave it empty for the next automatic number.`;
+ if(!no)no=nextReceiptNo();
+ const extra=`<div class="tot"><b>Receipt ${esc(no)}</b> · ${esc(c.name)} · $${money(amt)} on ${lines.length} invoice${lines.length>1?'s':''}<table style="margin-top:8px"><thead><tr><th>Invoice</th><th class="num">Outstanding</th><th class="num">This payment</th><th class="num">Left after</th></tr></thead><tbody>${lines.map(l=>`<tr><td>${esc(l.r.no)}</td><td class="num">${money(l.r.out)}</td><td class="num"><b>${money(l.a)}</b></td><td class="num">${money(l.r.out-l.a)}</td></tr>`).join('')}</tbody></table></div>`;
+ if(!await confirmSave('Check this payment before accepting it',f,extra))return;
+ const base={date:f.date.value,method:f.method.value,ref:f.ref.value.trim(),remarks:f.remarks.value.trim(),execId:c.execId||'',receiptNo:no};const ids=[];
+ for(const l of lines){const id=uid();if(!await put('payments',id,{...base,invId:l.r.id,amount:l.a},true)){const m=String(put.lastError?.message||'');
+   err.textContent=/receipt_no/i.test(m)?'The database needs a small update for receipt numbers: run the SQL file "upgrade v8" in Supabase, then try again.':'Could not save: '+(m||'unknown error')+(ids.length?` (${ids.length} line${ids.length>1?'s were':' was'} saved; ask the administrator to check receipt ${no})`:'');if(ids.length)render();return}
+  ids.push(id)}
+ toast(`Payment accepted: receipt ${no}`);rcReset();$('#rcCard').open=false;openReceipt(ids[0])});
+/* amount in words, US dollars */
+function inWords(n){const a=['','One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten','Eleven','Twelve','Thirteen','Fourteen','Fifteen','Sixteen','Seventeen','Eighteen','Nineteen'],t=['','','Twenty','Thirty','Forty','Fifty','Sixty','Seventy','Eighty','Ninety'];
+ const h=x=>{let s='';if(x>=100){s+=a.at(Math.floor(x/100))+' Hundred';x%=100;if(x)s+=' '}if(x>=20){s+=t.at(Math.floor(x/10));if(x%10)s+='-'+a.at(x%10)}else if(x)s+=a.at(x);return s};
+ const w=x=>{if(!x)return'Zero';const parts=[[1e9,'Billion'],[1e6,'Million'],[1e3,'Thousand']];let s='';for(const[v,nm2]of parts){if(x>=v){s+=h(Math.floor(x/v))+' '+nm2+' ';x%=v}}return(s+h(x)).trim()};
+ const d=Math.floor(Math.round(n*100)/100),c=Math.round((n-d)*100);return`US Dollars ${w(d)}${c?` and ${w(c)} Cents`:''} Only`}
+function receiptHtml(pid){const p0=S.payments[pid];if(!p0)return'';const no=p0.receiptNo||'';
+ const ps=Object.entries(S.payments).filter(([id,p])=>no?p.receiptNo===no:id===pid);const inv0=S.invoices[ps[0][1].invId]||{},c=S.customers[inv0.custId]||{};
+ const total=ps.reduce((t,[,p])=>t+(+p.amount||0),0),ids=new Set(ps.map(([id])=>id)),date=p0.date;
+ const line=([id,p])=>{const v=S.invoices[p.invId]||{};const before=Object.entries(S.payments).filter(([qid,q])=>q.invId===p.invId&&!ids.has(qid)&&(q.date||'')<=(date||'')).reduce((t,[,q])=>t+(+q.amount||0),0);return{no:v.no||'',date:v.date,pi:S.pis[v.piId]?.no||v.pi||v.piNo||'',value:+v.value||0,before,now:+p.amount||0,after:(+v.value||0)-before-(+p.amount||0)}};
+ const L=ps.map(line).sort((a,b)=>(a.date||'')<(b.date||'')?-1:1),owe=R.filter(r=>r.custId===inv0.custId).reduce((t,r)=>t+r.out,0);
+ const by=nm(p0.createdBy);
+ return`<div class="stm">${repHead('PAYMENT RECEIPT',`Receipt no. <b>${esc(no||'(no number)')}</b><br>Date <b>${esc(fd(date))}</b>`)}
+ <div class="pair"><div class="box"><div class="k">Received from</div><b class="n">${esc(c.name||'')}</b><div class="ln">${esc([c.address,c.country].filter(Boolean).join('\n'))}</div>${c.code?`<div style="margin-top:1mm">Customer code ${esc(c.code)}</div>`:''}</div>
+  <div class="box"><div class="k">Payment details</div><table class="kv2"><tr><td>Method</td><td><b>${esc(p0.method||'')}</b></td></tr>${p0.ref?`<tr><td>Reference</td><td><b>${esc(p0.ref)}</b></td></tr>`:''}<tr><td>Currency</td><td><b>USD</b></td></tr>${S.execs[p0.execId]?`<tr><td>Marketing executive</td><td><b>${esc(S.execs[p0.execId].name)}</b></td></tr>`:''}</table></div></div>
+ <div class="tiles" style="grid-template-columns:1.4fr 2.6fr"><div class="tile due"><div class="k">Amount received</div><div class="v">$${money(total)}</div></div><div class="tile"><div class="k">Amount in words</div><div style="font-weight:700;margin-top:1mm">${esc(inWords(total))}</div></div></div>
+ <h3>Invoices settled by this payment</h3>
+ <table class="tx"><thead><tr><th>Invoice no.</th><th>Invoice date</th><th>PI no.</th><th class="r">Invoice amount</th><th class="r">Paid before</th><th class="r">This payment</th><th class="r">Balance after</th></tr></thead><tbody>
+ ${L.map(l=>`<tr><td><b>${esc(l.no)}</b></td><td>${esc(fd(l.date))}</td><td>${esc(l.pi)}</td><td class="r">${money(l.value)}</td><td class="r">${money(l.before)}</td><td class="r"><b>${money(l.now)}</b></td><td class="r">${Math.abs(l.after)<0.005?'<span class="chip Paid">Paid in full</span>':money(l.after)}</td></tr>`).join('')}
+ </tbody><tfoot><tr><td colspan="5">Total received</td><td class="r">${money(total)}</td><td class="r">${money(L.reduce((t,l)=>t+l.after,0))}</td></tr></tfoot></table>
+ ${p0.remarks?`<div class="note" style="border-left-color:#1f4e79;background:#eef3f9">${esc(p0.remarks)}</div>`:''}
+ <div class="note" style="border-left-color:#1e7b45;background:#eef8f1">Thank you for your payment. Your total balance with us after this receipt is <b>$${money(owe)}</b> (as at ${esc(fd(asAt))}).</div>
+ <div class="foot2"><div><table><tr><td>Received by</td><td>${esc(by)}</td></tr><tr><td>Department</td><td>Finance</td></tr><tr><td>Recorded on</td><td>${esc(fd(String(p0.createdAt||'').slice(0,10)))}</td></tr></table></div>
+  <div class="sg">For ${esc(CO.signName)}<img src="stamp.jpg" alt="Company stamp"><div class="l">Authorised signature</div></div></div>
+ <div class="gen">This receipt was generated by the Receivables tracker. Please keep it for your records.</div></div>`}
+function openReceipt(pid){const p=S.payments[pid];if(!p)return toast('Payment not found.');const c=S.customers[S.invoices[p.invId]?.custId]||{};openSheet(receiptHtml(pid),'Receipt '+(p.receiptNo||'')+' '+(c.name||''))}
 
 /* ---------- customer outstanding (all customers) ---------- */
 function coData(){const q=$('#coQ').value.trim().toLowerCase(),e=$('#coE').value,bal=$('#coBal').checked,so=$('#coSort').value;
@@ -1251,7 +1338,7 @@ function fillSelects(){
  opts($('#piForm').custId,active,'Choose customer…');
  opts($('#stC'),all,null);if(!$('#stC').value&&all.length)$('#stC').value=all[0][0];
  const ex=byName(S.execs).map(([id,e])=>[id,e.name]);
- opts($('#cusForm').execId,ex,'Unassigned');opts($('#colForm').execId,ex,'Unassigned');opts($('#usrForm').execId,ex,'Not linked');
+ opts($('#cusForm').execId,ex,'Unassigned');{const rf=$('#rcForm'),cur=rf.custId.value;opts(rf.custId,byName(S.customers).map(([id,c])=>[id,c.name]),'Choose the customer');rf.custId.value=S.customers[cur]?cur:''}opts($('#colForm').execId,ex,'Unassigned');opts($('#usrForm').execId,ex,'Not linked');
  opts($('#fOdE'),[...ex,['-','Unassigned']],'All executives');opts($('#coE'),[...ex,['-','Unassigned']],'All executives');opts($('#cmExec'),ex,'All executives');
  fillInvSelect();fillLists();
 }
@@ -1333,8 +1420,8 @@ function sheetCI(wb){const st=invStatusNow();
 function sheetPI(wb){const rows=[];for(const[,p]of Object.entries(S.pis).sort((a,b)=>(a[1].date||'')<(b[1].date||'')?-1:1)){const c=S.customers[p.custId]||{};
  for(const it of(Array.isArray(p.items)?p.items:[]))rows.push([p.no,xd(p.date),c.name||'',S.execs[p.execId]?.name||'',it.cat||'',it.desc||'',it.ref||'',it.color||'',it.mtr===''?null:+it.mtr,it.yds===''?null:+it.yds,p.priceUnit||'MTR',it.price===''?null:+it.price,+it.amount||0,p.status||'',S.invoices[p.invoiceId]?.no||'',p.paymentTerm||'',p.shipmentMode||'',nm(p.createdBy)])}
  return addTable(wb,'PI register','PIs',[{h:'PI no',w:18},{h:'PI date',w:11,f:F.dmy},{h:'Customer',w:22},{h:'Marketing executive',w:18},{h:'Category',w:10},{h:'Description',w:22},{h:'Ref#',w:12},{h:'Color',w:11},{h:'Qty MTR',w:11,f:F.qty},{h:'Qty YDS',w:11,f:F.qty},{h:'Price per',w:9},{h:'Unit price (USD)',w:14,f:F.usd4},{h:'Amount (USD)',w:14,f:F.usd2},{h:'Status',w:10},{h:'Invoice no',w:12},{h:'Payment term',w:16},{h:'Shipment',w:10},{h:'Created by',w:14}],rows)}
-function sheetCol(wb,rowsIn,name){const rows=(rowsIn||payRows()).map(p=>[xd(p.date),p.invNo,xd(p.invDate),xd(p.baseDate||p.invDate),p.cust,p.exec,p.days,p.amount,p.method||'',p.ref||'',p.bracket,p.rate,p.comm,nm(p.by),p.remarks||'']);
- return addTable(wb,name||'Collections',null,[{h:'Receipt date',w:12,f:F.dmy},{h:'Invoice no',w:12},{h:'Invoice date',w:12,f:F.dmy},{h:'Collection start',w:13,f:F.dmy},{h:'Customer',w:22},{h:'Marketing executive',w:18},{h:'Days to collect',w:10,f:F.int},{h:'Amount (USD)',w:14,f:F.usd2},{h:'Method',w:13},{h:'Reference',w:14},{h:'Days bracket',w:16},{h:'Commission %',w:12,f:'0.0'},{h:'Commission (USD)',w:15,f:F.usd2},{h:'Accepted by',w:14},{h:'Remarks',w:20}],rows)}
+function sheetCol(wb,rowsIn,name){const rows=(rowsIn||payRows()).map(p=>[xd(p.date),p.invNo,xd(p.invDate),xd(p.baseDate||p.invDate),p.cust,p.exec,p.days,p.amount,p.method||'',p.ref||'',p.bracket,p.rate,p.comm,nm(p.by),p.remarks||'',S.payments[p.id]?.receiptNo||'']);
+ return addTable(wb,name||'Collections',null,[{h:'Receipt date',w:12,f:F.dmy},{h:'Invoice no',w:12},{h:'Invoice date',w:12,f:F.dmy},{h:'Collection start',w:13,f:F.dmy},{h:'Customer',w:22},{h:'Marketing executive',w:18},{h:'Days to collect',w:10,f:F.int},{h:'Amount (USD)',w:14,f:F.usd2},{h:'Method',w:13},{h:'Reference',w:14},{h:'Days bracket',w:16},{h:'Commission %',w:12,f:'0.0'},{h:'Commission (USD)',w:15,f:F.usd2},{h:'Accepted by',w:14},{h:'Remarks',w:20},{h:'Receipt no',w:16}],rows)}
 function sheetOut(wb){const now=compute(today()).filter(r=>r.out>0).sort((a,b)=>b.past-a.past);
  return addTable(wb,'Outstanding',null,[{h:'Customer',w:22},{h:'Marketing executive',w:18},{h:'Invoice no',w:12},{h:'Invoice date',w:12,f:F.dmy},{h:'Due date',w:12,f:F.dmy},{h:'Value (USD)',w:14,f:F.usd2},{h:'Collected (USD)',w:14,f:F.usd2},{h:'Outstanding (USD)',w:15,f:F.usd2},{h:'Days late',w:9,f:F.int},{h:'Aging',w:10},{h:'Status',w:10}],now.map(r=>[r.cust,r.exec,r.no,xd(r.date),xd(r.due),+r.value,r.col,r.out,r.past,r.bucket,r.status]))}
 function sheetCus(wb){return addTable(wb,'Customers',null,[{h:'Code',w:10},{h:'Customer',w:24},{h:'Address',w:30},{h:'Country',w:10},{h:'Marketing executive',w:18},{h:'Contact',w:16},{h:'Phone',w:14},{h:'Email',w:22},{h:'Credit days',w:9,f:F.int},{h:'Payment term',w:16},{h:'Shipment',w:10},{h:'Price per',w:9},{h:'Status',w:9},{h:'Tax no',w:14}],byName(S.customers).map(([,c])=>[c.code||'',c.name,String(c.address||'').replace(/\n/g,', '),c.country||'',S.execs[c.execId]?.name||'',c.contact||'',c.phone||'',c.email||'',+(c.creditDays??30),c.paymentTerm||'',c.shipmentMode||'',c.priceUnit||'MTR',c.status||'Active',c.taxNo||'']))}
@@ -1383,12 +1470,12 @@ async function put(col,id,data,quiet){if(!sb){toast('Not connected, so nothing c
  const prev=S[col][id],now=new Date().toISOString();
  const doc={...data,createdBy:prev?.createdBy||meId||'',createdAt:prev?.createdAt||now,updatedBy:meId||'',updatedAt:now};
  const{error}=prev?await sb.from(col).update(toDb(doc)).eq('id',id):await sb.from(col).insert({id,...toDb(doc)});
- if(error){const m=error.code==='23505'?'That number or name is already used by another record.':error.code==='42501'||/row-level security/i.test(error.message)?(prev?'Only the administrator can change a saved entry.':'Your department is not allowed to add this.'):'Could not save: '+error.message;if(!quiet)toast(m);return false}
+ if(error){put.lastError=error;const m=error.code==='23505'?'That number or name is already used by another record.':error.code==='42501'||/row-level security/i.test(error.message)?(prev?'Only the administrator can change a saved entry.':'Your department is not allowed to add this.'):'Could not save: '+error.message;if(!quiet)toast(m);return false}
  S[col][id]={...doc};render();return true}
 async function del(col,id){if(!sb)return toast('Not connected.');if(!CAN.admin())return toast('Only the administrator can delete.');const{error}=await sb.from(col).delete().eq('id',id);
  if(error)return toast(error.code==='23503'?'Cannot delete: other records still use this one.':'Could not delete: '+error.message);delete S[col][id];render();toast('Deleted');return true}
 const formData=f=>{const o={};for(const el of f.elements)if(el.name)o[el.name]=String(el.value).trim();return o};
-const TITLES={inv:'New invoice',col:'Accept a payment receipt',cus:'Register a customer',exe:'Register a marketing executive',pi:'New proforma invoice',usr:'Create a staff profile',rt:'Change commission rates (administrator)'};
+const TITLES={inv:'New invoice',col:'Correct one payment (administrator)',cus:'Register a customer',exe:'Register a marketing executive',pi:'New proforma invoice',usr:'Create a staff profile',rt:'Change commission rates (administrator)'};
 function resetForm(k){const f=$('#'+k+'Form');f.reset();f.id.value='';$('#'+k+'Err').textContent='';delete editing[k];$('#'+k+'Title').textContent=TITLES[k];
  if(f.date)f.date.value=today();
  if(k==='col'){fillInvSelect('');colInfo()}
@@ -1426,7 +1513,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button,a[d
  if(D.add){ED[D.add].items.push(blank());drawItems(D.add);const ins=$$(`[data-k="${D.add}"][data-f="desc"]`);ins[ins.length-1]?.focus();return}
  if(D.rm){ED[D.rm].items.splice(+D.i,1);drawItems(D.rm);return}
  if(D.pkrm!=null){PK.splice(+D.pkrm,1);drawPk();return}
- if(D.pay){location.hash='#collections';resetForm('col');fillInvSelect(D.pay);const f=$('#colForm'),r=compute('9999-12-31').find(x=>x.id===D.pay);if(r){f.amount.value=r.out.toFixed(2);f.execId.value=r.execId||''}$('#colCard').open=true;colInfo();setTimeout(()=>f.amount.focus(),50);return}
+ if(D.pay){location.hash='#collections';const v=S.invoices[D.pay];if(v)rcStart(v.custId,D.pay);return}
+ if(D.rcp){openReceipt(D.rcp);return}
  if(D.pdel)return showDeliveries(D.pdel);
  if(b.id==='pdelClose'){$('#pdel').close();return}
  if(b.id==='fillPend')return fillPending();
@@ -1471,7 +1559,7 @@ $('#asat').addEventListener('change',()=>{asAt=$('#asat').value||today();$('#asa
 $('#todayBtn').addEventListener('click',()=>{asAt=today();$('#asat').value=asAt;render()});
 {const d=new Date(),ym=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');$('#rFrom').value=d.getFullYear()+'-01';$('#rTo').value=ym;$('#cmMonth').value=ym}
 
-resetForm('pi');resetForm('inv');resetForm('usr');resetForm('rt');resetForm('col');resetForm('cus');resetForm('exe');
+resetForm('pi');resetForm('inv');resetForm('usr');resetForm('rt');resetForm('col');resetForm('cus');resetForm('exe');rcReset();
 
 /* ---------- connect ---------- */
 const VN={summary:'Summary',reports:'Reports',pis:'PIs',invoices:'Invoices',collections:'Collections',commission:'Commission',overdue:'Overdue',statement:'Statement',customers:'Customers',executives:'Executives',users:'Users',import:'Import',history:'History'};
