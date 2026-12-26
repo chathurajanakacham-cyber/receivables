@@ -63,7 +63,16 @@ button.danger{color:var(--r);border-color:var(--ln);background:transparent}
  <label>Email<input type="email" name="email" required autocomplete="username"></label>
  <label>Password<input type="password" name="password" required autocomplete="current-password"></label>
  <div class="acts"><button type="submit" style="width:100%">Sign in</button></div>
+ <p style="margin:10px 0 0;font-size:14px"><a href="#" id="forgotLink">Forgot password?</a></p>
  <p class="muted" style="font-size:13px;margin:8px 0 0">No account? Ask your administrator to create your profile.</p></form>
+ <form id="forgotForm" hidden><h1>Reset your password</h1><div class="muted">Type the email you sign in with. We will send you a link to set a new password.</div>
+  <label>Email<input type="email" name="email" required autocomplete="username"></label>
+  <div class="acts"><button type="submit" style="width:100%">Send reset link</button></div>
+  <p style="margin:10px 0 0;font-size:14px"><a href="#" id="backLogin">Back to sign in</a></p></form>
+ <form id="recoverForm" hidden><h1>Set a new password</h1><div class="muted" id="recoverWho">Choose a new password of at least 8 characters.</div>
+  <label>New password<input type="password" name="p1" required minlength="8" autocomplete="new-password"></label>
+  <label>New password again<input type="password" name="p2" required minlength="8" autocomplete="new-password"></label>
+  <div class="acts"><button type="submit" style="width:100%">Save new password</button></div></form>
  <div id="pendingBox" hidden><h1>No access</h1><p>Your login <b id="pendEmail"></b> works, but your profile is not active. Ask the administrator to set your department in the <b>Users</b> tab, then sign in again.</p><button class="ghost" id="pendOut" type="button">Sign out</button></div>
  <p class="err" id="loginMsg" role="alert"></p></div></section>
 <div id="app" hidden>
@@ -115,7 +124,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--ink);border-bottom:0}
 @media(max-width:600px){.grid .two{grid-column:1/-1}}
 textarea{min-height:88px;resize:vertical}
 .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center}
-.err{color:var(--r);font-size:14px;font-weight:600}
+.err{color:var(--r);font-size:14px;font-weight:600}.err.ok{color:var(--g)}
 .filters{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;align-items:end}.filters>*{flex:1 1 180px;max-width:280px}.filters>button{flex:0 0 auto}
 .filters label{display:grid;gap:4px}
 .rowacts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
@@ -1499,14 +1508,39 @@ async function start(session){
  if(!CFG.SUPABASE_URL||/YOUR-/.test(CFG.SUPABASE_URL+CFG.SUPABASE_ANON_KEY)){$('#login').hidden=false;msg.textContent='Setup is not finished: add your Supabase URL and key to config.js.';return}
  if(!window.supabase){$('#login').hidden=false;msg.textContent='Could not load the database library. Check the internet connection and reload.';return}
  let base;try{base=new URL(String(CFG.SUPABASE_URL).trim()).origin}catch{$('#login').hidden=false;msg.textContent='The Supabase URL in config.js is not a valid web address.';return}
+ const link=location.hash+'&'+location.search,recov=/type=recovery/.test(link),bad=/error_code=|error=access_denied/.test(link);
  sb=window.supabase.createClient(base,String(CFG.SUPABASE_ANON_KEY).trim());
+ let shown=false;
+ sb.auth.onAuthStateChange((ev,ses)=>{if(ev==='SIGNED_OUT'&&!inRecovery)location.reload();if(ev==='PASSWORD_RECOVERY'&&!shown){shown=true;showRecover(ses)}});
  const{data}=await sb.auth.getSession();
+ if(bad){history.replaceState(null,'',location.pathname);showLoginPart('forgotForm');msg.textContent='This reset link has expired or was already used. Type your email to get a new one.';return}
+ if(recov&&data.session){if(!shown){shown=true;showRecover(data.session)}return}
+ if(recov){$('#login').hidden=false;msg.textContent='Opening your reset link…';return}
  if(data.session)start(data.session);else $('#login').hidden=false;
- sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT')location.reload()});
 })();
 $('#loginForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,msg=$('#loginMsg');if(!sb)return;msg.textContent='Signing in…';
  const{data,error}=await sb.auth.signInWithPassword({email:f.email.value.trim(),password:f.password.value});
  if(error){const m=String(error.message||error);msg.textContent=/invalid login credentials/i.test(m)?'Wrong email or password.':/email not confirmed/i.test(m)?'This login is not confirmed yet. Ask the administrator.':/api key|apikey|jwt/i.test(m)?'The key in config.js is not accepted. Copy the Publishable key again (Settings → API Keys).':/fetch|network/i.test(m)?'Cannot reach Supabase. Check the URL in config.js and your internet connection.':'Sign-in failed: '+m;return}msg.textContent='';start(data.session)});
+/* ---------- forgotten password ---------- */
+var inRecovery=false;
+function showLoginPart(id){$('#login').hidden=false;$('#app').hidden=true;for(const k of['loginForm','forgotForm','recoverForm'])$('#'+k).hidden=k!==id;$('#pendingBox').hidden=true;$('#loginMsg').textContent='';$('#loginMsg').className='err'}
+function showRecover(ses){inRecovery=true;showLoginPart('recoverForm');const em=ses&&ses.user&&ses.user.email;if(em)$('#recoverWho').textContent='Choose a new password of at least 8 characters for '+em+'.'}
+$('#forgotLink').addEventListener('click',e=>{e.preventDefault();const em=$('#loginForm').email.value;showLoginPart('forgotForm');if(em)$('#forgotForm').email.value=em;$('#forgotForm').email.focus()});
+$('#backLogin').addEventListener('click',e=>{e.preventDefault();showLoginPart('loginForm')});
+$('#forgotForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,msg=$('#loginMsg'),btn=f.querySelector('button');if(!sb)return;const em=f.email.value.trim();
+ btn.disabled=true;msg.className='err';msg.textContent='Sending…';
+ try{const{error}=await sb.auth.resetPasswordForEmail(em,{redirectTo:location.origin+location.pathname});
+  if(error){const m=String(error.message||error);msg.textContent=/rate|too many|seconds/i.test(m)?'Too many reset emails were asked for. Wait a few minutes and try again.':/fetch|network/i.test(m)?'Cannot reach the server. Check the internet connection.':'Could not send the email: '+m;return}
+  msg.className='err ok';msg.textContent=`If ${em} has a login, an email with a reset link is on its way. Open it on this computer within one hour. Not there? Check the spam folder.`}
+ finally{btn.disabled=false}});
+$('#recoverForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,msg=$('#loginMsg'),btn=f.querySelector('button');msg.className='err';
+ if(f.p1.value.length<8)return msg.textContent='The password must have at least 8 characters.';if(f.p1.value!==f.p2.value)return msg.textContent='The two passwords do not match.';
+ btn.disabled=true;msg.textContent='Saving…';
+ try{const{error}=await sb.auth.updateUser({password:f.p1.value});
+  if(error){msg.textContent=/expired|invalid|session/i.test(error.message)?'This reset link has expired. Click Forgot password? again.':'Could not save: '+error.message;return}
+  history.replaceState(null,'',location.pathname);inRecovery=false;f.reset();msg.textContent='';$('#recoverForm').hidden=true;$('#loginForm').hidden=false;
+  const{data}=await sb.auth.getSession();if(data.session){$('#login').hidden=true;start(data.session);toast('New password saved. You are signed in.')}else{msg.className='err ok';msg.textContent='New password saved. Sign in with it now.'}}
+ finally{btn.disabled=false}});
 $('#logout').addEventListener('click',()=>sb&&sb.auth.signOut());$('#pendOut').addEventListener('click',()=>sb&&sb.auth.signOut());
 $('#pwForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,m=$('#pwMsg');if(f.p1.value!==f.p2.value)return m.textContent='The two passwords do not match.';
  const{error}=await sb.auth.updateUser({password:f.p1.value});if(error)return m.textContent=error.message;f.reset();m.textContent='';f.closest('details').open=false;toast('Password changed')});
