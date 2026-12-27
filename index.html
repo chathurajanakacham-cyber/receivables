@@ -234,6 +234,31 @@ textarea{min-height:88px;resize:vertical}
    <div class="acts"><button type="submit">Save invoice</button><button type="button" class="ghost" id="invSavePrint">Save and print CI</button><button type="button" class="ghost" data-reset="inv">Clear</button><span class="err" id="invErr"></span></div>
   </form>
  </details>
+ <details class="card" id="prCard" data-perm="stores"><summary id="prTitle">New permission invoice (document only)</summary>
+  <p class="hint" style="margin-top:10px">For preparing the permission before the goods are finished. It prints like a CI but is <b>not</b> a sale: it does not change any balance, overdue, commission or PI delivery. Tick one PI or several PIs of the same customer.</p>
+  <form id="prForm" autocomplete="off"><input type="hidden" name="id">
+   <div class="grid">
+    <label>Customer<select name="custId" required></select></label>
+    <label>Permission invoice no.<input name="no" placeholder="Automatic - leave empty"></label>
+    <label>Date<input type="date" name="date" required></label>
+    <label>Price per<select name="priceUnit"><option value="MTR">Meter</option><option value="YDS">Yard</option></select></label>
+   </div>
+   <div id="prPis" style="margin-top:12px"></div>
+   <div id="prLines" style="margin-top:12px"></div>
+   <div class="grid" style="margin-top:12px">
+    <label class="wide">Deliver &amp; bill to<textarea name="billTo" rows="3"></textarea></label>
+    <label>Mode of shipment<input name="shipmentMode"></label>
+    <label>Payment term<input name="paymentTerm"></label>
+    <label>Total gross weight (KG)<input type="number" name="gw" step="any" min="0"></label>
+    <label>Total net weight (KG)<input type="number" name="nw" step="any" min="0"></label>
+    <label>Packages (number)<input type="number" name="pkQty" step="any" min="0"></label>
+    <label>Package type<input name="pkUnit" placeholder="CTN, ROLLS, BAGS"></label>
+    <label class="wide">Remarks (not printed)<input name="remarks"></label>
+   </div>
+   <div class="acts"><button type="submit">Save and print permission invoice</button><button type="button" class="ghost" id="prClear">Clear</button><span class="err" id="prErr"></span></div>
+  </form>
+ </details>
+ <div class="sec" id="prListSec"><h2>Permission invoices</h2><div class="filters" style="margin-top:0"><input type="search" id="fPrQ" placeholder="Search permission no., customer or PI"></div><div class="muted" id="prMissing" hidden style="font-size:14px">Permission invoices need a one-time database update: the administrator runs "upgrade v9" in Supabase.</div><div class="scroll"><table class="stack" id="tPr"></table></div></div>
  <div class="filters"><input type="search" id="fInvQ" placeholder="Search invoice or customer"><select id="fInvC"></select><select id="fInvS"><option value="">All statuses</option><option>Overdue</option><option>Current</option><option>Awaiting PI completion</option><option>Paid</option><option>Over-collected</option></select><button class="ghost" id="xCI2">Download CI register (Excel)</button></div>
  <div class="scroll"><table class="stack" id="tInv"></table></div>
 </section>
@@ -507,7 +532,13 @@ dialog::backdrop{background:rgba(16,20,24,.55)}
  body>*:not(#doc){display:none!important}
  #doc{position:static;background:none;padding:0;overflow:visible}
  .doctools{display:none}
- .sheet{box-shadow:none;margin:0;width:210mm;min-height:0;padding-top:2mm;padding-bottom:0}
+ .sheet{box-shadow:none;margin:0;width:210mm;min-height:0;padding-top:2mm;padding-bottom:4mm}
+ .sheet:has(.stm){padding-bottom:0}
+ .stm .gen{margin-top:1.5mm}
+ .stm .note{margin-top:3mm}
+ .stm .foot2{margin-top:3mm}
+ .stm .sg img{width:24mm;margin:1mm auto}
+ .stm .tiles{margin:3mm 0 2mm}
 }
 </style>
 <dialog id="cfm"><div class="dlg"><h2 id="cfmT">Please check before saving</h2><div class="muted" style="font-size:14px">Check every detail. Click <b>Confirm and save</b> only if it is all correct.</div><div id="cfmB"></div><div class="note" id="cfmLock" style="margin:14px 0 0" hidden>After you confirm, <b>only the administrator can change this entry</b>. Please check carefully.</div><div class="acts"><button type="button" id="cfmOk">Confirm and save</button><button type="button" class="ghost" id="cfmBack">Go back and edit</button></div></div></dialog>
@@ -521,7 +552,7 @@ dialog::backdrop{background:rgba(16,20,24,.55)}
 <script>
 {
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
-const S={execs:{},customers:{},invoices:{},payments:{},pis:{},profiles:{},commission_rates:{}};
+const S={execs:{},customers:{},invoices:{},payments:{},pis:{},profiles:{},commission_rates:{},permits:{}};let PERMITS_OK=true;
 let sb=null,R=[],me=null,meId=null,view='summary',role='pending',myUid='',HIST=[];
 const editing={};
 window.APP_CONFIG_BUILTIN = {
@@ -836,7 +867,7 @@ function renderPis(){
   .sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:String(b.no).localeCompare(String(a.no)));
  $('#tPi').innerHTML='<thead><tr><th>PI date</th><th>PI no.</th><th>Customer</th><th>M/E</th><th class="num">Value</th><th class="num">Delivered</th><th>Status</th><th></th></tr></thead><tbody>'+
  (rows.length?rows.map(p=>{const invs=Object.values(S.invoices).filter(v=>v.piId===p.id).map(v=>v.no);const sal=CAN.sales(),open=p.st==='Open',part=p.st==='Part delivered';
-  return`<tr><td>${esc(fd(p.date))}</td><td><b>${esc(p.no)}</b>${byLine(S.pis[p.id])}</td><td>${esc(p.cust)}</td><td>${esc(p.exec)}</td><td class="num"><b>${money(p.total)}</b></td><td class="num">${money(p.dv)}${part?`<div class="by">$${money(m2((+p.total||0)-p.dv))} pending</div>`:''}</td><td><span class="pill ${part?'Part':esc(p.st)}">${esc(p.st)}</span>${invs.length?`<div class="by">Invoice ${esc(invs.join(', '))}</div>`:''}</td><td><div class="rowacts"><button class="sm" data-ppi="${esc(p.id)}">Print</button><button class="ghost sm" data-pdel="${esc(p.id)}">Deliveries${invs.length?` (${invs.length})`:''}</button>${CAN.stores()&&(open||part)?`<button class="ghost sm" data-mkinv="${esc(p.id)}">${part?'Invoice the rest':'Make invoice'}</button>`:''}${CAN.admin()&&open?`<button class="ghost sm" data-epi="${esc(p.id)}">Edit</button>`:''}${sal?`<button class="ghost sm" data-cpi="${esc(p.id)}">Copy</button>`:''}${CAN.admin()&&part?`<button class="ghost sm" data-clpi="${esc(p.id)}">Close PI</button>`:''}${CAN.admin()&&p.st==='Closed'?`<button class="ghost sm" data-ropi="${esc(p.id)}">Reopen</button>`:''}${CAN.admin()&&open?`<button class="danger sm" data-xpi="${esc(p.id)}">Cancel</button>`:''}${CAN.admin()&&!invs.length?`<button class="danger sm" data-dpi="${esc(p.id)}">Delete</button>`:''}</div></td></tr>`}).join(''):`<tr><td colspan="8"><div class="empty">No proforma invoices yet.</div></td></tr>`)+'</tbody>';
+  return`<tr><td>${esc(fd(p.date))}</td><td><b>${esc(p.no)}</b>${byLine(S.pis[p.id])}</td><td>${esc(p.cust)}</td><td>${esc(p.exec)}</td><td class="num"><b>${money(p.total)}</b></td><td class="num">${money(p.dv)}${part?`<div class="by">$${money(m2((+p.total||0)-p.dv))} pending</div>`:''}</td><td><span class="pill ${part?'Part':esc(p.st)}">${esc(p.st)}</span>${invs.length?`<div class="by">Invoice ${esc(invs.join(', '))}</div>`:''}</td><td><div class="rowacts"><button class="sm" data-ppi="${esc(p.id)}">Print</button><button class="ghost sm" data-pdel="${esc(p.id)}">Deliveries${invs.length?` (${invs.length})`:''}</button>${CAN.stores()&&(open||part)?`<button class="ghost sm" data-mkinv="${esc(p.id)}">${part?'Invoice the rest':'Make invoice'}</button>`:''}${CAN.stores()&&p.st!=='Cancelled'?`<button class="ghost sm" data-prm="${esc(p.id)}">Permission invoice</button>`:''}${CAN.admin()&&open?`<button class="ghost sm" data-epi="${esc(p.id)}">Edit</button>`:''}${sal?`<button class="ghost sm" data-cpi="${esc(p.id)}">Copy</button>`:''}${CAN.admin()&&part?`<button class="ghost sm" data-clpi="${esc(p.id)}">Close PI</button>`:''}${CAN.admin()&&p.st==='Closed'?`<button class="ghost sm" data-ropi="${esc(p.id)}">Reopen</button>`:''}${CAN.admin()&&open?`<button class="danger sm" data-xpi="${esc(p.id)}">Cancel</button>`:''}${CAN.admin()&&!invs.length?`<button class="danger sm" data-dpi="${esc(p.id)}">Delete</button>`:''}</div></td></tr>`}).join(''):`<tr><td colspan="8"><div class="empty">No proforma invoices yet.</div></td></tr>`)+'</tbody>';
  const pend=Object.keys(S.pis).filter(id=>['Open','Part delivered'].includes(piState(id)));const pv=pend.reduce((s,id)=>s+Math.max(0,(+S.pis[id].total||0)-piDelVal(id)),0);
  $('#piKpi').innerHTML=[['Waiting for delivery',`$${money(pv)}`,`${pend.length} PIs`],['Part delivered',String(pend.filter(id=>piState(id)==='Part delivered').length),'some CIs made, rest pending'],['Not started',String(pend.filter(id=>piState(id)==='Open').length),'no CI yet'],['Completed',String(Object.keys(S.pis).filter(id=>piState(id)==='Invoiced').length),'fully invoiced']].map(([l,v,s])=>`<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
 }
@@ -1024,6 +1055,48 @@ function receiptHtml(pid){const p0=S.payments[pid];if(!p0)return'';const no=p0.r
   <div class="sg">For ${esc(CO.signName)}<img src="stamp.jpg" alt="Company stamp"><div class="l">Authorised signature</div></div></div>
  <div class="gen">This receipt was generated by the Receivables tracker. Please keep it for your records.</div></div>`}
 function openReceipt(pid){const p=S.payments[pid];if(!p)return toast('Payment not found.');const c=S.customers[S.invoices[p.invId]?.custId]||{};openSheet(receiptHtml(pid),'Receipt '+(p.receiptNo||'')+' '+(c.name||''))}
+
+
+/* ---------- permission invoices: print-only, can combine several PIs of one customer ---------- */
+const PR={pis:[],lines:[]};
+function nextPermitNo(){const yy=String(new Date().getFullYear()).slice(2);let mx=0;for(const p of Object.values(S.permits)){const m=String(p.no||'').match(/\/PR\/(\d+)\/(\d+)$/);if(m&&m[1]===yy)mx=Math.max(mx,+m[2])}return`${CO.invPrefix}/PR/${yy}/${String(mx+1).padStart(4,'0')}`}
+function prPending(piId){const D=piDelivery(piId);return D.lines.map(l=>({piId,piNo:D.p.no,desc:l.it.desc||'',ref:l.it.ref||'',color:l.it.color||'',cat:l.it.cat||'',qty:l.rem>0?l.rem:l.ord,price:+l.it.price||0,unit:D.u}))}
+function prDraw(){const f=$('#prForm'),cid=f.custId.value,u=f.priceUnit.value;
+ const ps=cid?Object.entries(S.pis).filter(([,p])=>p.custId===cid&&p.status!=='Cancelled').sort((a,b)=>(b[1].date||'').localeCompare(a[1].date||'')):[];
+ $('#prPis').innerHTML=!cid?'<div class="muted" style="font-size:14px">Choose the customer to see its PIs.</div>':!ps.length?'<div class="empty">This customer has no PIs.</div>':
+  `<b style="font-size:14px">PIs of this customer</b> <span class="muted" style="font-size:13px">(tick one or more; their pending quantities are added below)</span><div class="scroll"><table class="stack"><thead><tr><th></th><th>PI</th><th>Date</th><th>Status</th><th class="num">PI value</th><th class="num">Pending value</th></tr></thead><tbody>`+
+  ps.map(([id,p])=>`<tr><td><input type="checkbox" data-prpi="${esc(id)}" ${PR.pis.includes(id)?'checked':''} style="width:20px;min-height:20px" aria-label="Use ${esc(p.no)}"></td><td><b>${esc(p.no)}</b></td><td>${esc(fd(p.date))}</td><td>${esc(piState(id))}</td><td class="num">${money(p.total)}</td><td class="num">${money(Math.max(0,(+p.total||0)-piDelVal(id)))}</td></tr>`).join('')+'</tbody></table></div>';
+ const tot=PR.lines.reduce((t,l)=>t+(+l.qty||0)*(+l.price||0),0);
+ $('#prLines').innerHTML=!PR.lines.length?'':`<b style="font-size:14px">Lines on the permission invoice</b> <span class="muted" style="font-size:13px">(change quantity or price if needed; quantities in ${u==='YDS'?'yards':'meters'})</span><div class="scroll"><table class="stack"><thead><tr><th>PI</th><th>Item / description</th><th>Ref#</th><th>Colour</th><th class="num">Qty</th><th class="num">Price $</th><th class="num">Value $</th><th></th></tr></thead><tbody>`+
+  PR.lines.map((l,i)=>`<tr><td>${esc(l.piNo)}</td><td><input data-prl="${i}" data-f="desc" value="${esc(l.desc)}" style="min-width:180px"></td><td><input data-prl="${i}" data-f="ref" value="${esc(l.ref)}" style="width:90px"></td><td><input data-prl="${i}" data-f="color" value="${esc(l.color)}" style="width:90px"></td><td class="num"><input type="number" step="any" min="0" data-prl="${i}" data-f="qty" value="${l.qty}" style="width:110px;text-align:right"></td><td class="num"><input type="number" step="any" min="0" data-prl="${i}" data-f="price" value="${l.price}" style="width:90px;text-align:right"></td><td class="num" data-prv="${i}">${money((+l.qty||0)*(+l.price||0))}</td><td><button type="button" class="ghost sm" data-prx="${i}">Remove</button></td></tr>`).join('')+
+  `</tbody><tfoot><tr><td colspan="6"><b>Total</b></td><td class="num"><b id="prTot">${money(tot)}</b></td><td></td></tr></tfoot></table></div>`}
+function prReset(){const f=$('#prForm');f.reset();f.id.value='';f.date.value=today();PR.pis=[];PR.lines=[];$('#prErr').textContent='';$('#prTitle').textContent='New permission invoice (document only)';prDraw()}
+function prFillFromCustomer(){const f=$('#prForm'),c=S.customers[f.custId.value];if(!c)return;f.billTo.value=[c.name,c.address,c.country].filter(Boolean).join('\n');f.shipmentMode.value=c.shipmentMode||'';const p=S.pis[PR.pis[0]];f.paymentTerm.value=p?.paymentTerm||c.paymentTerm||(typeof termFor==='function'?termFor(c):'')}
+function prStart(cid,piIds){prReset();const f=$('#prForm');f.custId.value=cid;PR.pis=[...piIds];for(const id of piIds)PR.lines.push(...prPending(id));const p=S.pis[piIds[0]];if(p)f.priceUnit.value=p.priceUnit||'MTR';prFillFromCustomer();prDraw();$('#prCard').open=true;$('#prCard').scrollIntoView({behavior:'smooth',block:'start'})}
+function prLoad(id){const d=S.permits[id];if(!d)return;prReset();const f=$('#prForm');f.id.value=id;f.custId.value=d.custId||'';f.no.value=d.no||'';f.date.value=d.date||'';f.priceUnit.value=d.priceUnit||'MTR';f.billTo.value=d.billTo||'';f.shipmentMode.value=d.shipmentMode||'';f.paymentTerm.value=d.paymentTerm||'';f.gw.value=d.gw??'';f.nw.value=d.nw??'';const pk=(Array.isArray(d.packages)?d.packages:[])[0]||{};f.pkQty.value=pk.qty??'';f.pkUnit.value=pk.unit||'';f.remarks.value=d.remarks||'';
+ PR.pis=Array.isArray(d.piIds)?[...d.piIds]:[];const q=(d.priceUnit||'MTR')==='YDS'?'yds':'mtr';PR.lines=(Array.isArray(d.items)?d.items:[]).map(i=>({piId:i.piId||'',piNo:i.piNo||'',desc:i.desc||'',ref:i.ref||'',color:i.color||'',cat:i.cat||'',qty:+i[q]||0,price:+i.price||0}));$('#prTitle').textContent='Edit permission invoice '+(d.no||'');prDraw();$('#prCard').open=true;$('#prCard').scrollIntoView({behavior:'smooth',block:'start'})}
+$('#prForm').custId.addEventListener('change',()=>{PR.pis=[];PR.lines=[];prFillFromCustomer();prDraw()});
+$('#prForm').priceUnit.addEventListener('change',prDraw);
+$('#prClear').addEventListener('click',prReset);
+$('#prPis').addEventListener('change',e=>{const id=e.target.dataset.prpi;if(!id)return;if(e.target.checked){if(!PR.pis.includes(id)){PR.pis.push(id);PR.lines.push(...prPending(id))}}else{PR.pis=PR.pis.filter(x=>x!==id);PR.lines=PR.lines.filter(l=>l.piId!==id)}if(PR.pis.length===1&&e.target.checked){const p=S.pis[id];if(p)$('#prForm').priceUnit.value=p.priceUnit||'MTR'}prFillFromCustomer();prDraw()});
+$('#prLines').addEventListener('input',e=>{const i=e.target.dataset.prl;if(i==null)return;const l=PR.lines[+i],k=e.target.dataset.f;l[k]=k==='qty'||k==='price'?(+e.target.value||0):e.target.value;const v=document.querySelector(`[data-prv="${i}"]`);if(v)v.textContent=money((+l.qty||0)*(+l.price||0));const t=$('#prTot');if(t)t.textContent=money(PR.lines.reduce((s,x)=>s+(+x.qty||0)*(+x.price||0),0))});
+$('#prLines').addEventListener('click',e=>{const i=e.target.dataset.prx;if(i==null)return;PR.lines.splice(+i,1);prDraw()});
+$('#prForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,err=$('#prErr');err.textContent='';
+ if(!PERMITS_OK)return err.textContent='The database needs the one-time update "upgrade v9" first (administrator, in Supabase).';
+ const c=S.customers[f.custId.value];if(!c)return err.textContent='Choose the customer.';if(!f.date.value)return err.textContent='Enter the date.';
+ const lines=PR.lines.filter(l=>(+l.qty||0)>0);if(!lines.length)return err.textContent='Tick at least one PI and keep at least one line with a quantity.';
+ let no=f.no.value.trim();if(no&&Object.entries(S.permits).some(([id,p])=>id!==f.id.value&&String(p.no).toLowerCase()===no.toLowerCase()))return err.textContent=`Number ${no} is already used.`;if(!no)no=nextPermitNo();
+ const u=f.priceUnit.value,items=lines.map(l=>{const q=+l.qty||0,mtr=u==='YDS'?m2(q/YD):q,yds=u==='YDS'?q:m2(q*YD);return{piId:l.piId,piNo:l.piNo,desc:l.desc,ref:l.ref,color:l.color,cat:l.cat,mtr,yds,price:+l.price||0,amount:m2(q*(+l.price||0))}});
+ const total=m2(items.reduce((t,i)=>t+i.amount,0)),pk=+f.pkQty.value>0?[{qty:+f.pkQty.value,unit:f.pkUnit.value.trim()||'PCS'}]:[];
+ const d={no,date:f.date.value,custId:f.custId.value,piIds:[...new Set(lines.map(l=>l.piId).filter(Boolean))],items,priceUnit:u,billTo:f.billTo.value,shipmentMode:f.shipmentMode.value,paymentTerm:f.paymentTerm.value,gw:f.gw.value===''?null:+f.gw.value,nw:f.nw.value===''?null:+f.nw.value,packages:pk,total,remarks:f.remarks.value};
+ const extra=`<div class="tot"><b>${esc(no)}</b> · ${esc(c.name)} · ${d.piIds.length} PI${d.piIds.length>1?'s':''} · ${items.length} line${items.length>1?'s':''} · <b>$${money(total)}</b><div class="muted" style="margin-top:4px">Document only: no balance, overdue or commission changes.</div></div>`;
+ if(!await confirmSave('Check this permission invoice',f,extra))return;
+ const id=f.id.value||uid();if(!await put('permits',id,d,true)){const m=String(put.lastError?.message||'');err.textContent=/permits|relation|schema cache/i.test(m)?'The database needs the one-time update "upgrade v9" first (administrator, in Supabase).':'Could not save: '+m;return}
+ toast('Permission invoice '+no+' saved');prReset();$('#prCard').open=false;showDoc('pr',id)});
+function renderPermits(){const t=$('#tPr');if(!t)return;$('#prMissing').hidden=PERMITS_OK;const q=($('#fPrQ').value||'').trim().toLowerCase();
+ const rows=Object.entries(S.permits).map(([id,p])=>({id,...p,cust:S.customers[p.custId]?.name||'',pinos:(Array.isArray(p.piIds)?p.piIds:[]).map(x=>S.pis[x]?.no||'').filter(Boolean).join(', ')})).filter(r=>!q||(r.no+' '+r.cust+' '+r.pinos).toLowerCase().includes(q)).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||String(b.no).localeCompare(String(a.no)));
+ t.innerHTML='<thead><tr><th>Date</th><th>Permission no.</th><th>Customer</th><th>PIs</th><th class="num">Value $</th><th></th></tr></thead><tbody>'+(rows.length?rows.map(r=>`<tr><td>${esc(fd(r.date))}</td><td><b>${esc(r.no)}</b>${byLine(S.permits[r.id])}</td><td>${esc(r.cust)}</td><td>${esc(r.pinos)}</td><td class="num">${money(r.total)}</td><td><div class="rowacts"><button class="sm" data-prp="${esc(r.id)}">Print</button>${CAN.admin()?`<button class="ghost sm" data-pre="${esc(r.id)}">Edit</button><button class="danger sm" data-prd="${esc(r.id)}">Delete</button>`:''}</div></td></tr>`).join(''):'<tr><td colspan="6"><div class="empty">No permission invoices yet.</div></td></tr>')+'</tbody>'}
+$('#fPrQ').addEventListener('input',renderPermits);
 
 /* ---------- customer outstanding (all customers) ---------- */
 function coData(){const q=$('#coQ').value.trim().toLowerCase(),e=$('#coE').value,bal=$('#coBal').checked,so=$('#coSort').value;
@@ -1342,7 +1415,7 @@ function fillSelects(){
  opts($('#piForm').custId,active,'Choose customer…');
  opts($('#stC'),all,null);if(!$('#stC').value&&all.length)$('#stC').value=all[0][0];
  const ex=byName(S.execs).map(([id,e])=>[id,e.name]);
- opts($('#cusForm').execId,ex,'Unassigned');{const rf=$('#rcForm'),cur=rf.custId.value;opts(rf.custId,byName(S.customers).map(([id,c])=>[id,c.name]),'Choose the customer');rf.custId.value=S.customers[cur]?cur:''}opts($('#colForm').execId,ex,'Unassigned');opts($('#usrForm').execId,ex,'Not linked');
+ opts($('#cusForm').execId,ex,'Unassigned');{const pf=$('#prForm'),cur=pf.custId.value;opts(pf.custId,byName(S.customers).map(([id,c])=>[id,c.name]),'Choose the customer');pf.custId.value=S.customers[cur]?cur:''}{const rf=$('#rcForm'),cur=rf.custId.value;opts(rf.custId,byName(S.customers).map(([id,c])=>[id,c.name]),'Choose the customer');rf.custId.value=S.customers[cur]?cur:''}opts($('#colForm').execId,ex,'Unassigned');opts($('#usrForm').execId,ex,'Not linked');
  opts($('#fOdE'),[...ex,['-','Unassigned']],'All executives');opts($('#coE'),[...ex,['-','Unassigned']],'All executives');if(CV()==='own'){const e=myProf.exec_id;opts($('#cmExec'),ex.filter(([id])=>id===e),null);$('#cmExec').disabled=true}else opts($('#cmExec'),ex,'All executives');
  fillInvSelect();fillLists();
 }
@@ -1359,19 +1432,20 @@ function render(){
  {const f=$('#invForm');if(!f.id.value&&f.no.dataset.auto==='1'&&document.activeElement!==f.no)f.no.value=nextInvNo()}
  {const f=$('#piForm');$('#piNoHint').textContent=f.id.value?'Only change it if really needed':'Leave empty for the next automatic number, or type your own'}
  for(const k in editing){const m=conflict(k,editing[k].id);if(m)$('#'+k+'Err').textContent=m}
- renderSummary();renderReports();renderPis();renderInvoices();renderCollections();renderCommission();renderCmFuture();renderOverdue();renderCustOut();renderStatement();renderCustomers();renderExecs();renderUsers();
+ renderSummary();renderReports();renderPis();renderInvoices();renderCollections();renderCommission();renderCmFuture();renderOverdue();renderCustOut();renderPermits();renderStatement();renderCustomers();renderExecs();renderUsers();
 }
 
 /* ---------- printing ---------- */
 function docHtml(kind,id){
- const isPi=kind==='pi',d=isPi?S.pis[id]:S.invoices[id];if(!d)return'';
+ const isPi=kind==='pi',isPr=kind==='pr';let d=isPi?S.pis[id]:isPr?S.permits[id]:S.invoices[id];if(!d)return'';
+ if(isPr){const ps=(Array.isArray(d.piIds)?d.piIds:[]).map(x=>S.pis[x]).filter(Boolean);d={...d,value:d.total,pi:ps.map(x=>x.no).join(', '),piDate:ps.length===1?ps[0].date:''}}
  const c=S.customers[d.custId]||{},u=d.priceUnit||'MTR',ex=S.execs[isPi?d.execId:c.execId]?.name||'';
  const items=Array.isArray(d.items)&&d.items.length?d.items:[{desc:'',ref:'',color:'',mtr:d.qty||'',yds:d.qty?m2(d.qty*YD):'',price:'',amount:+d.value||0}];
  const t=items.reduce((s,i)=>(s.mtr+=+i.mtr||0,s.yds+=+i.yds||0,s.amt+=+i.amount||0,s),{mtr:0,yds:0,amt:0});
  const total=isPi?+d.total||t.amt:+d.value||t.amt;
  const billTo=d.billTo||[c.name,c.address,c.country].filter(Boolean).join('\n');
  const pr=v=>v===''||v==null?'':(+v).toLocaleString('en-US',{maximumFractionDigits:4});
- const box=isPi?`PI # ${esc(d.no)}<br>PI DATE: ${esc(dmy(d.date))}`:`${esc(d.no)}<br>CI Date: ${esc(dmy(d.date))}${d.pi?`<br>${esc(d.pi)}`:''}${d.piDate?`<br>PI Date: ${esc(dmy(d.piDate))}`:''}`;
+ const box=isPi?`PI # ${esc(d.no)}<br>PI DATE: ${esc(dmy(d.date))}`:`${esc(d.no)}<br>${isPr?'Date':'CI Date'}: ${esc(dmy(d.date))}${d.pi?`<br>${esc(d.pi)}`:''}${d.piDate?`<br>PI Date: ${esc(dmy(d.piDate))}`:''}`;
  let head,rows,foot;
  if(isPi){head=`<th style="width:28%">Item/Description</th><th>Ref#</th><th>Color</th><th>QTY-MTS</th><th>QTY-YDS</th><th>U/Price-$/${u==='YDS'?'YDS':'MTR'}</th><th>TTL Value-$</th>`;
   rows=items.map(i=>`<tr><td>${esc(i.desc)}</td><td>${esc(i.ref)}</td><td>${esc(i.color)}</td><td>${qf(i.mtr)}</td><td>${qf(i.yds)}</td><td>${pr(i.price)}</td><td class="r">$ ${money(i.amount)}</td></tr>`).join('');
@@ -1394,7 +1468,7 @@ function docHtml(kind,id){
  <div class="tc">${esc(CO.terms)}</div>
  <div class="sig"><div>${isPi?'SIGNATURE OF ACCEPTANCE':'Signature Of Acceptance'}</div><div class="co">${esc(CO.signName)}<img src="stamp.jpg" alt="Company stamp"></div></div>`}
 function showDoc(kind,id){const h=docHtml(kind,id);if(!h)return toast('Document not found.');$('#sheet').innerHTML=h;$('#doc').hidden=false;$('#doc').scrollTop=0;
- const d=kind==='pi'?S.pis[id]:S.invoices[id];document.title=(kind==='pi'?'PI ':'CI ')+String(d.no).replace(/\//g,'-')+' '+(S.customers[d.custId]?.name||'')}
+ const d=kind==='pi'?S.pis[id]:kind==='pr'?S.permits[id]:S.invoices[id];document.title=(kind==='pi'?'PI ':kind==='pr'?'Permission invoice ':'CI ')+String(d.no).replace(/\//g,'-')+' '+(S.customers[d.custId]?.name||'')}
 function closeDoc(){$('#doc').hidden=true;document.title='Receivables tracker'}
 $('#docClose').addEventListener('click',closeDoc);$('#docPrint').addEventListener('click',()=>window.print());
 addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#doc').hidden)closeDoc()});
@@ -1525,6 +1599,10 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button,a[d
  if(b.id==='clearQty')return clearQty();
  if(D.closepdel&&$('#pdel').open)$('#pdel').close();
  if(D.ppi)return showDoc('pi',D.ppi);
+ if(D.prm){location.hash='#invoices';const p=S.pis[D.prm];if(p)prStart(p.custId,[D.prm]);return}
+ if(D.prp)return showDoc('pr',D.prp);
+ if(D.pre){prLoad(D.pre);return}
+ if(D.prd)return confirmBtn(b,()=>del('permits',D.prd));
  if(D.pci){if($('#pdel').open)$('#pdel').close();return showDoc('ci',D.pci)}
  if(D.mkinv)return makeInvoice(D.mkinv);
  if(D.npi){location.hash='#pis';resetForm('pi');$('#piForm').custId.value=D.npi;piFromCustomer();$('#piCard').open=true;setTimeout(()=>$('#piCard').scrollIntoView({behavior:'smooth',block:'start'}),60);return}
@@ -1563,7 +1641,7 @@ $('#asat').addEventListener('change',()=>{asAt=$('#asat').value||today();$('#asa
 $('#todayBtn').addEventListener('click',()=>{asAt=today();$('#asat').value=asAt;render()});
 {const d=new Date(),ym=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');$('#rFrom').value=d.getFullYear()+'-01';$('#rTo').value=ym;$('#cmMonth').value=ym}
 
-resetForm('pi');resetForm('inv');resetForm('usr');resetForm('rt');resetForm('col');resetForm('cus');resetForm('exe');rcReset();
+resetForm('pi');resetForm('inv');resetForm('usr');resetForm('rt');resetForm('col');resetForm('cus');resetForm('exe');rcReset();prReset();
 
 /* ---------- connect ---------- */
 const VN={summary:'Summary',reports:'Reports',pis:'PIs',invoices:'Invoices',collections:'Collections',commission:'Commission',overdue:'Overdue',statement:'Statement',customers:'Customers',executives:'Executives',users:'Users',import:'Import',history:'History'};
@@ -1576,7 +1654,7 @@ function drawPeers(){if(!presCh)return;const st=presCh.presenceState(),ppl={};fo
 window.__pres=v=>{if(presCh&&me)presCh.track({view:v}).catch(()=>{})};
 async function fetchAll(t){let out=[],from=0;for(;;){const{data,error}=await sb.from(t).select('*').range(from,from+999);if(error)throw error;out=out.concat(data);if(data.length<1000)return out;from+=1000}}
 async function reloadTable(t){const rows=await fetchAll(t);S[t]={};rows.forEach(r=>S[t][r.id]=fromDb(r));render()}
-async function loadAll(){const next={};for(const t of Object.keys(S)){const rows=await fetchAll(t);next[t]={};rows.forEach(r=>next[t][r.id]=fromDb(r))}Object.assign(S,next);render()}
+async function loadAll(){const next={};for(const t of Object.keys(S)){let rows;try{rows=await fetchAll(t);if(t==='permits')PERMITS_OK=true}catch(e){if(t!=='permits')throw e;PERMITS_OK=false;rows=[]}next[t]={};rows.forEach(r=>next[t][r.id]=fromDb(r))}Object.assign(S,next);render()}
 function showPending(email,text){$('#app').hidden=true;$('#login').hidden=false;$('#loginForm').hidden=true;$('#pendingBox').hidden=false;$('#pendEmail').textContent=email;if(text)$('#loginMsg').textContent=text}
 async function start(session){
  me={email:session.user.email};meId=me.email;myUid=session.user.id;
